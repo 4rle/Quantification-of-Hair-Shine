@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+.taste-skill/
+__pycache__/
+.env*
+.dev.vars*

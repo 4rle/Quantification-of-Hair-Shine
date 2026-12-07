@@ -1,6 +1,5 @@
 # 毛髪の艶 · RGB解析
 
-
 ## Cloudflare にデプロイ
 
 `dist/` に静的サイト一式があります。画像処理やDNGの現像はブラウザー内で実行します。
@@ -10,7 +9,7 @@
 | Git ブランチ | `main` | `main` |
 | ルートディレクトリ | リポジトリ直下 | リポジトリ直下 |
 | ビルドコマンド | 空欄 | `exit 0` |
-| デプロイコマンド | `npx wrangler deploy` | Pages が実行 |
+| デプロイコマンド | `npx --yes wrangler@4.171.0 deploy` | Pages が実行 |
 | 静的ファイル | `wrangler.jsonc` の `assets.directory` | `dist` |
 
 ローカルでアプリを確認する場合は `python3 -m http.server 8000 -d dist` を実行し、

@@ -1,0 +1,6 @@
+FlashRaw 0.1.0 — https://github.com/ybouane/flashraw
+Author: Yassine Bouanane. Distributed under MIT OR Apache-2.0.
+This directory contains unmodified browser runtime files from npm flashraw@0.1.0.
+The MIT and Apache-2.0 license texts are included alongside these files.
+Only the single-threaded scalar/SIMD and optional JPEG XL paths are enabled by
+this application. No external service or CDN is used at runtime.

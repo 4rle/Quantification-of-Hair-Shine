@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja" data-type="software">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="page-type" content="software"><meta name="site-kind" content="software"><meta name="theme-color" content="#f5f6f5">
+<title>毛髪の艶 · RGB解析</title><meta name="description" content="髪の画像をRGBに分解。ハイライトと近接暗部を選択して、平均B値・平均R値と艶指標を測定する画像解析ツール。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%231f6654'/%3E%3Cpath d='M12 29V11m8 18V11m8 18V11' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css"><script defer src="regions.js"></script><script defer src="annotate.js"></script><script defer src="color-lab.js"></script><script defer src="profile.js"></script><script defer src="analysis.js"></script><script defer src="profile-ui.js"></script><script defer src="raw-core.js"></script><script defer src="raw-loader.js"></script><script defer src="viewer.js"></script><script defer src="exports.js"></script><script defer src="export-ui.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#stage">画像の作業領域へ</a>
+<main class="app">
+  <section class="work" aria-label="画像の解析">
+    <div class="filebar">
+      <button class="button primary" id="openFile"><svg viewBox="0 0 20 20"><path d="M10 13V3m-4 4 4-4 4 4M4 12v5h12v-5"/></svg>画像を開く</button>
+      <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,.dng,.DNG,image/x-adobe-dng,image/dng" hidden>
+      <button class="button quiet" id="cancelLoad" hidden>中止</button>
+      <div class="fileinfo"><span id="fileName">画像が選択されていません</span><span id="fileSize">JPG・PNG・WebP・DNG / 貼り付けにも対応</span></div>
+      <button class="button quiet" id="helpBtn" aria-label="使い方と測定について">使い方</button>
+    </div>
+    <div class="mode-tabs" role="tablist" aria-label="解析方法">
+      <button id="normalModeTab" role="tab" aria-selected="true" aria-controls="channelPreviews" data-mode="normal">領域選択・RGB</button>
+      <button id="profileModeTab" role="tab" aria-selected="false" aria-controls="profilePanel" data-mode="profile">D1プロファイル</button>
+    </div>
+    <div class="viewbar">
+      <div class="tabs" role="tablist" aria-label="表示チャンネル">
+        <button role="tab" aria-selected="true" data-channel="original">元画像</button>
+        <button role="tab" aria-selected="false" data-channel="0"><i class="dot red"></i>R</button>
+        <button role="tab" aria-selected="false" data-channel="1"><i class="dot green"></i>G</button>
+        <button role="tab" aria-selected="false" data-channel="2"><i class="dot blue"></i>B</button>
+      </div>
+      <label class="smallcheck"><input type="checkbox" id="mono">白黒表示</label>
+      <div class="zooms"><button id="zoomOut" aria-label="縮小">−</button><output id="zoomValue" aria-label="現在の表示倍率">100%</output><label class="zoom-slider-label" for="zoomRange">倍率</label><input id="zoomRange" type="range" min="100" max="1600" step="1" value="100" aria-label="表示倍率（全体を100%）"><button id="zoomIn" aria-label="拡大">＋</button><button id="fitBtn" title="全体表示に戻す">全体</button></div>
+    </div>
+    <div class="canvas-toolbar" role="group" aria-label="画像の操作">
+      <div class="interaction-tools"><button data-interaction="pan" class="active" aria-pressed="true" title="画像をドラッグして移動"><svg viewBox="0 0 20 20"><path d="M6 9V5a1.4 1.4 0 0 1 2.8 0v4-6a1.4 1.4 0 0 1 2.8 0v6-4a1.4 1.4 0 0 1 2.8 0v5-1a1.4 1.4 0 0 1 2.8 0v4c0 3-2 5-5 5h-2c-1.8 0-2.8-.9-4-2.5L3.7 12a1.4 1.4 0 0 1 2-2Z"/></svg>移動</button><button data-interaction="adjust" aria-pressed="false" title="選択した領域を移動・変形"><svg viewBox="0 0 20 20"><path d="m5 3 10 8-5 1-2 5Z"/></svg>領域調整</button><button data-interaction="draw" aria-pressed="false" title="選択した領域を描き直す"><svg viewBox="0 0 20 20"><path d="m4 13 9-9 3 3-9 9-4 1Zm7-7 3 3"/></svg>描く</button></div>
+      <div class="canvas-actions"><button id="undoRoi" aria-label="領域の変更を元に戻す" title="元に戻す（Ctrl+Z）" disabled>↶</button><button id="redoRoi" aria-label="領域の変更をやり直す" title="やり直す（Ctrl+Shift+Z）" disabled>↷</button><button id="focusCanvas" aria-pressed="false" title="画像の作業領域を広げる">集中表示</button></div>
+    </div>
+    <div class="stage" id="stage" tabindex="0" aria-label="画像の作業領域">
+      <div class="empty" id="empty" data-enter>
+        <div class="emptyicon" aria-hidden="true"><svg viewBox="0 0 48 48"><rect x="7" y="7" width="34" height="34" rx="5"/><circle cx="17" cy="17" r="3"/><path d="m8 34 11-11 8 8 6-6 8 9"/></svg></div>
+        <h1>毛髪の艶解析</h1>
+        <p>画像をドロップするか、「画像を開く」から選択。</p>
+        <button class="button" id="demoBtn">サンプル画像で試す</button>
+      </div>
+      <div class="image-wrap" id="imageWrap" hidden><canvas id="imageCanvas"></canvas><svg id="overlay" tabindex="0" aria-label="画像と測定領域"></svg></div>
+      <div class="dropveil">画像をドロップして開く</div>
+      <div class="lasso-actions"><button class="textbutton" id="cancelLasso" hidden>取消</button></div>
+    </div>
+    <div class="selectionbar">
+      <div class="tools" role="group" aria-label="描く領域"><span class="target-label">対象</span>
+
+        <button data-tool="area" aria-pressed="false"><i class="swatch area"></i><span>髪の範囲</span></button>
+        <button data-tool="highlight" class="active" aria-pressed="true"><i class="swatch highlight"></i><span>ハイライト</span></button>
+        <button data-tool="dark" aria-pressed="false"><i class="swatch dark"></i><span>暗部</span></button>
+      </div>
+      <div class="shape-control"><label for="selectionShape">形状</label><select id="selectionShape"><option value="rect">矩形</option><option value="freehand">フリーハンド</option></select></div>
+      <button class="iconbutton" id="clearRoi" title="選択中の領域を解除" aria-label="選択中の領域を解除"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5 5 15"/></svg></button>
+    </div>
+    <div class="hint" id="hint">画像はこのブラウザー内で処理されます。</div>
+    <a class="button mobile-measure" href="#measurement">測定・結果へ ↓</a>
+    <div class="channels" id="channelPreviews" role="tabpanel" aria-labelledby="normalModeTab" aria-label="RGB分解画像">
+      <div class="channel-card"><div class="channel-title"><span><i class="dot red"></i>Red <small>赤成分</small></span><button data-download="0" aria-label="R成分のPNGを保存" disabled>PNG ↓</button></div><button class="thumb" data-view="0" aria-label="R成分を大きく表示"><canvas id="thumb0"></canvas><span class="thumb-placeholder">R</span></button></div>
+      <div class="channel-card"><div class="channel-title"><span><i class="dot green"></i>Green <small>緑成分</small></span><button data-download="1" aria-label="G成分のPNGを保存" disabled>PNG ↓</button></div><button class="thumb" data-view="1" aria-label="G成分を大きく表示"><canvas id="thumb1"></canvas><span class="thumb-placeholder">G</span></button></div>
+      <div class="channel-card"><div class="channel-title"><span><i class="dot blue"></i>Blue <small>青成分</small></span><button data-download="2" aria-label="B成分のPNGを保存" disabled>PNG ↓</button></div><button class="thumb" data-view="2" aria-label="B成分を大きく表示"><canvas id="thumb2"></canvas><span class="thumb-placeholder">B</span></button></div>
+    </div>
+    <section class="profile-panel" id="profilePanel" role="tabpanel" aria-labelledby="profileModeTab" hidden>
+      <div class="profile-chart-head"><strong>縦方向の明度・彩度</strong><span id="profileSignalLabel">L* / C*ab · sRGB → Lab (D65)</span><button class="textbutton" id="profileCsv" disabled>曲線CSV ↓</button></div>
+      <div class="profile-graph"><svg id="profileChart" viewBox="0 0 1000 220" preserveAspectRatio="none" aria-label="Lab明度・彩度曲線・下降部の近似線・暗部基準線・D1境界"></svg><p id="profileEmpty">髪の範囲を囲んで「境界を推定」を押すと、曲線を表示します。</p></div>
+      <div class="profile-legend"><span><i class="legend-line chroma"></i>C*ab 彩度（右軸）</span><span><i class="legend-line raw"></i>元の明度</span><span><i class="legend-line smooth"></i>平滑化</span><span><i class="legend-line fit"></i>下降部の直線近似</span><span><i class="legend-line baseline"></i>暗部基準線</span><span><i class="legend-line boundary"></i>M / D1境界</span></div>
+      <p class="profile-chart-note">グラフをクリック・ドラッグすると境界を補正できます。横軸は元画像の縦位置y（px）。</p>
+    </section>
+  </section>
+  <aside class="panel" id="measurement" tabindex="-1" aria-labelledby="measurementTitle">
+    <div class="panel-top"><h2 id="measurementTitle">測定・結果</h2><button class="textbutton" id="historyBtn">記録 <span id="recordCount">0</span></button></div>
+    <div class="detect-section"><button class="button primary full" id="autoBtn" disabled><svg viewBox="0 0 20 20"><path d="m4 16 9-9m-1-4 1 3 3 1-3 1-1 3-1-3-3-1 3-1ZM5 2v4M3 4h4m9 8v5m-2-2h4"/></svg>Labで領域を自動検出</button><p id="autoNote" role="status">まず画像を開いてください。</p><button class="button full confirm" id="confirmBtn" hidden>この2つの領域で確定</button></div>
+    <section class="measure-results" aria-label="艶指標と画素値">
+    <div class="result-head"><h3>艶指標</h3><span class="badge" id="statusBadge">未測定</span></div>
+    <div class="index-value" aria-live="polite"><span id="indexValue">—</span><small>L<sub>ph</sub></small></div>
+    <div class="formula"><span class="blue-text">ハイライトの平均B値</span><span class="division">÷</span><span class="red-text">暗部の平均R値</span></div>
+    <div class="measure-row"><div><i class="swatch highlight"></i><span>ハイライト <b>B</b></span><small id="highlightCount">領域を選択してください</small></div><strong id="bValue">—</strong></div>
+    <div class="measure-row"><div><i class="swatch dark"></i><span>近接する暗部 <b>R</b></span><small id="darkCount">領域を選択してください</small></div><strong id="rValue">—</strong></div>
+    </section>
+    <section class="profile-controls" id="profileControls" aria-label="D1の推定条件" hidden>
+      <p>「髪の範囲」に明るい帯と、その下の暗部を含めてください。</p>
+      <button class="button compact full" id="profileChooseArea" disabled>髪の範囲を囲み直す</button>
+      <div class="profile-fields"><label>D1の高さ（元画素）<input id="d1Height" type="number" min="1" step="1" value="40"></label><label>境界y（元画素）<input id="d1Boundary" type="number" min="0" step="1" disabled placeholder="自動推定後に補正"></label></div>
+      <label class="fieldlabel" for="profileWidth">測定幅（髪の範囲に対する%）</label><input id="profileWidth" type="number" min="1" max="100" step="1" value="25"><p class="micro">検出したツヤ帯を中心に明部と暗部を同じ幅で測定。初期値25%。100%で範囲全幅。</p>
+      <label class="fieldlabel" for="profileMetric">検出方式</label><select id="profileMetric"><option value="lab">L*a*b* 明度・彩度（標準）</option><option value="legacy-y">従来Y（過去の測定との比較用）</option></select>
+      <details class="profile-fit-settings"><summary>近似方法・基準線を調整</summary>
+        <p class="micro">基準線：指定区間の各行の平均L*（従来方式はY）の中央値。初期区間は髪の範囲の下20%。</p>
+        <div class="profile-fields"><label>基準線 開始y<input id="baselineFrom" type="number" min="0" step="1"></label><label>基準線 終了y<input id="baselineTo" type="number" min="0" step="1"></label></div>
+        <label class="smallcheck"><input id="profileAutoFit" type="checkbox" checked>下降部の75〜25%区間を自動選択</label>
+        <div class="profile-fields"><label>近似 開始y<input id="fitFrom" type="number" min="0" step="1" disabled></label><label>近似 終了y<input id="fitTo" type="number" min="0" step="1" disabled></label></div>
+        <label class="fieldlabel" for="profileSmooth">移動平均の幅（奇数・元画素）</label><input id="profileSmooth" type="number" value="9" min="1" max="101" step="2">
+        <p class="micro">下降部を最小二乗法で直線近似し、基準線との交点を境界候補にします。この近似規則は本ツール独自の補足です。</p>
+      </details>
+      <button class="button primary full" id="profileEstimate" disabled>境界を推定</button>
+      <div class="profile-status" id="profileStatus" role="status">まず画像を開いてください。</div>
+      <label class="smallcheck"><input id="profileUseH" type="checkbox" checked>ハイライトHも明度・彩度から設定</label>
+      <button class="button full" id="profileApply" disabled>D1候補を画像に反映</button>
+      <p class="micro">40画素は元画像上の長さです。画像の倍率が変わると、同じ実寸にはなりません。</p>
+    </section>
+    <details class="settings"><summary>領域・計算の設定 <span aria-hidden="true">＋</span></summary><div class="settings-body">
+      <label class="smallcheck"><input type="checkbox" id="exclude" checked>白飛び・黒つぶれを除外</label><p class="micro">いずれかの成分が250以上、または全成分が5以下の画素を除外。透明画素は常に除外します。</p>
+      <div id="rawInfo" hidden><span class="fieldlabel">DNGの現像条件</span><p class="micro" id="rawInfoText" style="white-space:pre-line"></p></div>
+      <label class="fieldlabel" for="roiSelect">数値で領域を調整</label><select id="roiSelect"><option value="highlight">ハイライト</option><option value="dark">暗部</option><option value="area">髪の範囲</option></select>
+      <div class="coordinates"><label>X<input id="roiX" type="number" min="0" step="1"></label><label>Y<input id="roiY" type="number" min="0" step="1"></label><label>幅<input id="roiW" type="number" min="1" step="1"></label><label>高さ<input id="roiH" type="number" min="1" step="1"></label></div><button class="button compact full" id="applyCoords" disabled>領域に反映</button>
+      <button class="textbutton" id="resetRoi" disabled>すべての領域をリセット</button>
+    </div></details>
+    <div class="save-section"><label class="fieldlabel" for="sampleName">状態・試料名</label><input id="sampleName" type="text" placeholder="例：毛束A・処理前" maxlength="100"><button class="button full" id="saveRecord" disabled><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg>測定結果を記録</button><section class="export-section" aria-label="ファイルの書き出し"><h3>ファイルを書き出す</h3><button class="export-choice" id="saveOverlay" disabled><svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="m3 14 5-5 4 4 2-2 3 3"/><circle cx="13" cy="7" r="1"/></svg><span><b>数値付き画像を作成</b><small>Lph・平均B・平均R・選択範囲</small></span><i>→</i></button><button class="export-choice" id="saveJson" disabled><svg viewBox="0 0 20 20"><path d="M7 3H5v5l-2 2 2 2v5h2m6-14h2v5l2 2-2 2v5h-2"/></svg><span><b>解析JSONを作成</b><small>測定値・輪郭座標・解析条件</small></span><i>→</i></button><p id="exportHint">ハイライトと暗部の領域を確認すると書き出せます。</p></section></div>
+    <p class="panel-foot" id="panelFoot">RGB値は0–255。表示色の切り替えや拡大で計算値は変わりません。</p>
+  </aside>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog id="exportDialog" class="export-dialog" aria-labelledby="exportTitle" aria-busy="false"><div class="dialog-top"><h2 id="exportTitle">ファイルを書き出す</h2><button data-close="exportDialog" aria-label="書き出し画面を閉じる">×</button></div><div class="dialog-body">
+  <p class="export-snapshot-note">この画面を開いた時点の測定結果から作成します。</p>
+  <div id="exportImageOptions" class="export-options"><label for="exportSize">保存画像のサイズ</label><select id="exportSize"><option value="standard">標準（長辺2,400pxまで）</option><option value="original">元の解像度</option></select><small>サイズ変更は保存画像だけ。測定値とJSONの座標は元画像のままです。</small></div>
+  <div class="export-state"><span id="exportProgress" class="export-spinner" hidden aria-hidden="true"></span><p id="exportStatus" role="status" aria-live="polite">ファイルを作成します。</p></div>
+  <p id="exportFileInfo" class="export-fileinfo"></p>
+  <img id="exportPreview" class="export-preview" alt="艶指標・平均B値・平均R値と選択範囲を記載した保存画像" hidden>
+  <textarea id="exportText" class="export-json" aria-label="解析JSONの内容" readonly spellcheck="false" hidden></textarea>
+</div>
+  <div id="exportReady" class="export-ready" hidden><a id="exportDownload" class="button primary export-save" download>ファイルを保存</a><div class="export-alternatives"><a id="exportOpen" target="_blank" rel="noopener">別タブで開く</a><button id="exportShare" hidden>共有・ファイルに保存</button><button id="exportCopy" hidden>JSONの全文をコピー</button></div><p id="exportFallback" class="export-fallback"></p></div>
+  <div class="export-bottom"><button id="exportRetry" class="button compact">作り直す</button><span>作成したファイルは、保存し直すこともできます。</span></div>
+</dialog>
+<dialog id="helpDialog"><div class="dialog-top"><h2>使い方と測定について</h2><button data-close="helpDialog" aria-label="閉じる">×</button></div><div class="dialog-body prose">
+<ol><li><b>画像を開く。</b>撮影条件を固定したJPG・PNG・WebP・DNGを選びます。画像はブラウザー内だけで処理します。</li><li><b>髪の範囲を囲む。</b>「髪の範囲」を選び、「描く」を押してドラッグ。背景や地肌を含めず、明るい帯とその下側の平坦な暗部を含めます。</li><li><b>自動検出して確認。</b>青枠がハイライト、赤枠が暗部の候補です。移行領域を越えた暗い髪になっているか目で確認し、枠を動かして修正します。</li><li><b>手動選択も可能。</b>下の「対象」と形状（矩形・フリーハンド）を選び、「描く」を押して囲みます。単なるタップでは描画は始まりません。フリーハンドで囲んで離すと閉じ、操作は「移動」に戻ります。囲んだ内側の画素中心だけを平均に使います。自己交差は偶奇則で判定します。「領域調整」で枠の移動・右下の角によるサイズ変更ができます。フリーハンドの数値指定は外接枠の移動・拡大縮小として反映します。元に戻す／やり直すボタンは直近20回の領域変更に対応します。</li><li><b>確定して記録。</b>状態・試料名を入力して記録。記録画面でCSVを書き出せます。数値付き画像と解析JSONをそれぞれ作成し、確認画面の保存ボタンから書き出せます。</li></ol>
+<h3>拡大して描く</h3><p>「移動」では画像をドラッグして位置を合わせます。「＋」「−」・倍率スライダー・マウスホイールで拡大縮小でき、「全体」で中央に戻ります。タッチ操作はどのモードでも指2本で拡大縮小・移動できます。描画中に2本目の指を置いた場合、その線を取り消して表示操作に切り替え、両方の指を離すまで描画を再開しません。PCでは作業領域にフォーカスしてSpaceを押している間だけ移動、矢印キーで移動、＋／−で拡大縮小、0で全体表示ができます。「集中表示」で画像の作業面を広げ、Escで戻れます。拡大・移動では測定値や保存画像の解像度は変わりません。</p>
+<h3>数値付き画像の保存</h3><p>「数値付き画像を作成」でプレビューを作り、「PNG画像を保存」で保存します。標準サイズは画像部分の長辺を最大2,400pxにし、元の解像度も選べます。輪郭と各領域の平均値を表示します。画像の下の白い結果欄に艶指標Lph（小数6桁）、平均B値・平均R値（小数4桁）、試料名・ファイル名・有効画素数を記載します。元画像に結果欄を重ねず、下に余白を追加します。小さい画像は左右にも余白を追加します。未確定の場合はその旨を表示します。未丸めの値と輪郭座標は解析JSON・CSVに残します。</p>
+<h3>RGB分解</h3><p>通常はR画像=(R,0,0)、G画像=(0,G,0)、B画像=(0,0,B)です。「白黒表示」は選んだ成分を3成分に複製します（例：B画像=(B,B,B)）。元の値は変えません。PNGは元画像と同じ画素数で出力します。</p>
+<h3>自動検出の限界</h3><p>L*a*b*の明度L*と彩度C*ab = √(a*²+b*²)からH候補を選び、L*下降部の延長線と暗部基準線の交点から直下40画素をD1候補にします。髪の範囲からツヤ帯を探し、検出した帯の中央に、髪の横幅の25%の測定窓を合わせます。HとD1は同じ横位置・横幅です。縦方向にH→M→Dが並ぶよう髪の範囲を囲んでください。髪・地肌・背景の識別は行いません。原論文のFig.2は色彩計によるL*a*b*でH・M・Dの性質を調べたもので、Labの自動分類アルゴリズムは指定していません。本ツールの自動化規則は独自の拡張です。候補の確定は位置確認を意味し、測定法の妥当性を保証しません。選択法は比較する全画像でそろえてください。</p>
+<h3>値の扱い</h3><p>平均はブラウザーがsRGBとして展開した8bit RGB画素値から算出します。DNGは下記の現像条件を使用します。センサーの生値や放射輝度そのものの測定には対応しません。縮小表示・白黒表示は測定値に影響しません。白飛び除外はしきい値による近似です。除外率が高い画像は撮影条件を見直してください。</p><p>写真の反復枚数と独立した毛束・被験者数を分けて管理してください。同じ状態名の集計は撮影ごとの平均・標本標準偏差です。人が感じる艶の増加率には換算できません。</p>
+<h3>DNG（RAW）の読み込み</h3><p>DNGのRAW本体を端末内で現像します。埋め込みJPEGプレビューを測定用に使うことはありません。出力はsRGBの16bit RGBで、平均RGB値は16bit値を257で割った0〜255換算値から計算し、Labプロファイルはその値をLabへ変換します。画面・RGB分解PNG・数値付きPNGは8bit表示です。0〜255換算は尺度だけを変え、平均値の計算前に8bitへ丸めません。</p><p>現像条件はFlashRaw 0.1.0、バイリニア補間、sRGB、露出補正0 EV、黒点0・白点1、DNGの既定クロップと向きを適用、放射測定関連のDNGオペコードを適用。画像に応じた自動明るさ補正や、ホワイトバランスの再推定は行いません。ホワイトバランスはDNGに記録された撮影時の値が反映されるため、比較撮影ではカメラ側のWBも固定してください。現像条件・撮影情報は解析JSONに、主な条件は測定CSVに残します。</p><p>JPG等とDNGは現像経路が異なるため、集計は分けます。DNGは180MBまで、現像後2,800万画素までです。高画素モードや圧縮方式によっては読み込めない場合があります。不完全なRAWや現像できないRAWをプレビューで代用せず、エラーを表示します。</p><p class="micro">RAWデコーダー：<a href="https://github.com/ybouane/flashraw" target="_blank" rel="noopener">FlashRaw 0.1.0</a>（<a href="vendor/flashraw/LICENSE-MIT" target="_blank" rel="noopener">MIT</a> / <a href="vendor/flashraw/LICENSE-APACHE" target="_blank" rel="noopener">Apache-2.0</a>）。必要なモジュールはサイト内から読み込みます。</p>
+<h3>Labによる領域検出・D1プロファイル</h3><p>自動検出とD1タブでは、髪の範囲を横方向に調べます。明暗差が最も大きい位置から、その半分以上の明暗差があり縦位置がつながるツヤ帯をたどり、帯の中央に測定窓を合わせます。測定幅は髪の横幅の25%が初期値で、1〜100%に変更できます。帯が見つからない場合は髪の範囲の中央から推定します。手動の矩形・フリーハンド選択も可能です。</p><p>各画素のsRGBを逆伝達関数で線形化し、XYZからCIELAB（D65白色点・2°視野）へ変換。L*・a*・b*・C*abを画素ごとに求め、髪の範囲内で行平均します。C*は平均a*・b*からではなく、画素ごとの彩度の平均です。画像由来の推定値であり、原論文の色彩計の実測値や標準光Aの条件を再現するものではありません。DNGも8bitに丸めず16bit現像値から変換します。</p><p>初期設定：9行の移動平均、範囲の下20%の行平均L*の中央値を暗部基準線とします。最大ピーク振幅の25%以上（かつ差5 L*以上）の明るい帯を探します。半値幅3行以上、帯間の距離が平滑化幅以上、谷の深さが「2 L*と小さい側の振幅の20%の大きい方」以上の場合に別の帯と判断します。明るい帯が上下に複数ある場合は、最下側の帯をHとして、その下の暗部を探します。同じ帯内の細かなピークはまとめ、得点「L*−基準L*＋0.5×(基準C*−C*)」で代表位置を決めます。Hはピーク振幅の90%以上、かつC*が「ピークC*＋max(1, 0.25×(基準C*−ピークC*))」以下の連続区間。明るさと色の弱さを両方使い、B/R比の最大化で領域を選ぶことはしません。</p><p>ピーク下降部の75〜25%区間を直線近似し、基準線との交点を切り上げた行から元画像40行をD1とします。D1タブでは高さ・近似範囲・基準線・境界を調整できます。40行を確保できない場合は短縮せず検出失敗とします。HとD1の彩度差が小さい場合は注意を表示します。無彩色の髪では彩度情報だけで区別できません。</p><p>原論文はHを画面上で設定し、M/D境界を輝度曲線の延長と基準線の交点で決めています。上記のLab変換・ピーク得点・閾値・L*による直線近似は本ツール独自の操作規則です。「従来Y」は以前の0.30R+0.59G+0.11B方式で、過去の測定との比較用です。艶指標はどちらも元RGBの平均B÷平均Rで計算し、Labの比には変更しません。</p><p>グラフはL*とC*（右軸）を表示。曲線CSVにはL*・a*・b*・C*、JSONには変換条件・検出方式・近似係数・境界・補正を記録します。過去のY方式と新しいLab方式は集計を分けます。</p>
+<h3>参考文献</h3><p><a href="https://www.jstage.jst.go.jp/article/sccj1979/25/4/25_4_215/_article/-char/ja" target="_blank" rel="noopener">カラー画像解析による頭髪つやの評価（1992）↗</a><br>ハイライトの平均B値 / 近接暗部の平均R値を参考指標として使用しています。スマートフォン・LEDでの妥当性は別途検証が必要です。</p>
+<p class="micro">測定記録はこの端末のブラウザーに保存します。画像そのものは保存しません。消去や端末変更に備え、CSV・JSONを出力してください。サンプルは操作確認用の人工画像で、実測値ではありません。</p></div></dialog>
+<dialog id="historyDialog"><div class="dialog-top"><h2>測定記録 <small id="historyTotal">0件</small></h2><button data-close="historyDialog" aria-label="閉じる">×</button></div><div class="dialog-body"><div class="history-actions"><button class="button primary" id="exportCsv">CSVを書き出す</button><button class="button quiet" id="clearHistory">全記録を削除</button></div><div id="historySummary"></div><div class="table-scroll"><table><thead><tr><th>状態・試料</th><th>方法</th><th>ファイル</th><th>B平均</th><th>R平均</th><th>Lph</th><th></th></tr></thead><tbody id="historyRows"></tbody></table></div><p class="micro">平均±標準偏差は同じ状態名・測定方法・除外設定・D1高さ・平滑化幅の撮影記録を集計（n=撮影枚数）。独立した毛束・被験者数とは異なります。サンプルの測定は別枠です。</p></div></dialog>
+</body></html>

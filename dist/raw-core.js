@@ -1,0 +1,10 @@
+(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.GlossRawCore=api;})(typeof window!=='undefined'?window:globalThis,function(){
+  'use strict';
+  const MAX_PIXELS=28_000_000;
+  const OPTIONS=Object.freeze({output:'rgb16',backend:'cpu',demosaic:'bilinear',crop:true,colorSpace:'srgb',exposure:0,blackPoint:0,whitePoint:1,applyOpcodes:true,corruptionPolicy:'strict',previewFallback:false});
+  function isDng(file){return /\.dng$/i.test(file.name||'')||/^image\/(x-adobe-dng|dng)$/i.test(file.type||'');}
+  function validateDimensions(width,height){if(!Number.isInteger(width)||!Number.isInteger(height)||width<20||height<20||width*height>MAX_PIXELS)throw new Error('現像後の画像は縦横20画素以上・2,800万画素以下にしてください。高画素モードの場合は、通常解像度で撮影してください。');}
+  function preview16(data,width,height){validateDimensions(width,height);if(!(data instanceof Uint16Array)||data.length!==width*height*3)throw new Error('DNGの現像結果の形式が不正です。');const rgba=new Uint8ClampedArray(width*height*4);for(let p=0;p<width*height;p++){const i=p*3,j=p*4;rgba[j]=Math.round(data[i]/257);rgba[j+1]=Math.round(data[i+1]/257);rgba[j+2]=Math.round(data[i+2]/257);rgba[j+3]=255;}return rgba;}
+  function metadata(meta,width,height,frame){return {format:'DNG',pipeline:'flashraw-0.1.0-srgb16-v1',decoder:'FlashRaw',decoderVersion:'0.1.0',sourceBits:meta.bitsPerSample,outputBits:16,measurementScale:'RGB16 / 257 (0–255)',displayBits:8,source:'sensor',compression:meta.compression,dngVersion:meta.dngVersion,camera:{make:meta.camera?.make||'',model:meta.camera?.model||'',name:meta.camera?.name||''},exposure:{iso:meta.exposure?.iso??null,time:meta.exposure?.exposureTime??null,aperture:meta.exposure?.aperture??null},whiteBalance:'as-shot metadata; no image-based re-estimation',whiteBalanceMultipliers:meta.whiteBalance??null,whiteBalanceAppliedInSource:!!meta.whiteBalanceApplied,orientation:meta.orientation,orientationApplied:true,rawWidth:meta.rawWidth,rawHeight:meta.rawHeight,width,height,settings:{...OPTIONS},backend:frame?.backend?.decode||'CPU WASM'};}
+  return {MAX_PIXELS,OPTIONS,isDng,validateDimensions,preview16,metadata};
+});
