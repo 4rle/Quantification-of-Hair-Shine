@@ -11,11 +11,17 @@
   function ratio(a,b){return a&&b&&a.n&&b.n&&b.mean[0]>0?a.mean[2]/b.mean[0]:null;}
   const overlaps=Regions.overlaps;
   function summary(values){const v=values.filter(Number.isFinite),n=v.length;if(!n)return {n:0,mean:null,sd:null,cv:null};const mean=v.reduce((a,b)=>a+b,0)/n,sd=n>1?Math.sqrt(v.reduce((a,b)=>a+(b-mean)**2,0)/(n-1)):null;return {n,mean,sd,cv:sd!==null&&mean!==0?sd/Math.abs(mean)*100:null};}
-  function autoDetect(image,area,exclude=true,widthFraction=.25){
+  function autoDetect(image,area,exclude=true,widthFraction=.25,options={}){
     area=Regions.normalize(area||{x:0,y:0,w:image.width,h:image.height},image.width,image.height);
     // One reproducible vertical Lab pipeline for both automatic ROI and D1 tab.
     // Never optimize B/R; that would bias the measured outcome upwards.
-    try{return Profile.estimate(Profile.buildCentralProfile(image,area,exclude,9,'lab',widthFraction),{height:40});}catch{return null;}
+    try{
+      const profile=Profile.buildCentralProfile(image,area,exclude,9,'lab',widthFraction);
+      return Profile.estimate(profile,{height:40,onHighlight:options.onHighlight});
+    }catch(error){
+      options.onError?.(error);
+      return null;
+    }
   }
 
   function splitChannel(image,channel,mono=false){const out=new Uint8ClampedArray(image.data.length);for(let i=0;i<out.length;i+=4){const v=image.data[i+channel];if(mono)out[i]=out[i+1]=out[i+2]=v;else out[i+channel]=v;out[i+3]=image.data[i+3];}return out;}

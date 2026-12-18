@@ -12,10 +12,10 @@ close(p.raw[0],(red.L+green.L)/2);close(p.lab.a[0],(red.a+green.a)/2);close(p.la
 const values=Array.from({length:220},(_,y)=>y<40?10:y<60?10+(y-40)*3:y<80?70:y<160?70-(y-80)*.75:10);
 const cs=values.map(v=>20-(v-10)*.25);
 const fixture={area:{x:0,y:0,w:20,h:220},raw:values,smoothed:values.slice(),validCounts:values.map(()=>20),metric:'lab',signal:'L*',range:[0,100],window:1,color:Lab.specification,lab:{L:values,a:cs.map(()=>0),b:cs,C:cs,smoothedC:cs}};
-const r=G.estimate(fixture);close(r.intersection,160,1e-8);assert.equal(r.dark.y,160);assert.equal(r.dark.h,40);assert.equal(r.method,'lab-d65-profile-intersection-v3');assert.ok(r.colorEvidence.highlightC<r.colorEvidence.darkC);assert.equal(r.manualBoundary,false);
+const r=G.estimate(fixture);close(r.intersection,160,1e-8);assert.equal(r.dark.y,160);assert.equal(r.dark.h,40);assert.equal(r.method,'lab-d65-profile-intersection-v4');assert.ok(r.colorEvidence.highlightC<r.colorEvidence.darkC);assert.equal(r.manualBoundary,false);
 const manual=G.estimate(fixture,{boundary:170});assert.equal(manual.dark.y,170);assert.equal(manual.manualBoundary,true);assert.throws(()=>G.estimate(fixture,{height:70}),/確保/);
-// A second equally light but strongly chromatic reflection should lose to a neutral peak.
-const competing=structuredClone(fixture);for(let i=20;i<40;i++){competing.raw[i]=competing.smoothed[i]=70;competing.lab.C[i]=competing.lab.smoothedC[i]=60;}
+// Within one band, a slightly lower neutral peak should win over a chromatic shoulder.
+const competing=structuredClone(fixture);for(let i=52;i<60;i++){competing.raw[i]=competing.smoothed[i]=71;competing.lab.C[i]=competing.lab.smoothedC[i]=60;}
 assert.ok(G.estimate(competing).peak.y>=60);
 // Do not treat 16-bit data as its rounded 8-bit preview.
 const fine=image(20,200,()=>[100,80,150]);const rgb=new Uint16Array(20*200*3);for(let i=0;i<rgb.length;i+=3)rgb.set([100*257+100,80*257+20,150*257+80],i);fine.precision={data:rgb,channels:3,scale:1/257};const fp=G.buildProfile(fine,{x:0,y:0,w:20,h:200},true,1),expected=Lab.fromRgb(100+100/257,80+20/257,150+80/257);close(fp.raw[0],expected.L,1e-10);assert.ok(Math.abs(fp.raw[0]-Lab.fromRgb(100,80,150).L)>.01);

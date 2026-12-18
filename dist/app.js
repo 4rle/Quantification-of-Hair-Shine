@@ -10,9 +10,11 @@ const fmt=(n,d=2)=>Number.isFinite(n)?n.toFixed(d):'—';
 function toast(t){$('toast').textContent=t;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),4600);}
 function enabledImage(){return !!S.image&&!S.loading;}
 function stats(){const ex=$('exclude').checked,b=A.measure(S.image,S.rois.highlight,ex),r=A.measure(S.image,S.rois.dark,ex);return {b,r,lph:A.ratio(b,r),overlap:A.overlaps(S.rois.highlight,S.rois.dark,S.image.width,S.image.height)};}
-function changed(){S.confirmed=false;S.profileApplied=null;if(S.method.startsWith('profile')||S.method==='auto-lab')S.method='manual';PU?.invalidate();update();}
+function changed(){S.confirmed=false;S.profileApplied=null;S.method='manual';PU?.invalidate();update();}
 function update(){
   const has=enabledImage();PU?.sync();['autoBtn','saveOverlay','saveJson','resetRoi','applyCoords'].forEach(id=>$(id).disabled=!has);all('[data-download]').forEach(b=>b.disabled=!has);$('mono').disabled=!has||S.channel==='original';
+  $('autoDarkBtn').disabled=!has || !S.rois.highlight || !!S.lassoDraft;
+  $('linkDark').disabled=!has;
   let v={b:null,r:null,lph:null,overlap:false};if(has)v=stats();S.values=v;
   $('bValue').textContent=fmt(v.b?.mean[2]);$('rValue').textContent=fmt(v.r?.mean[0]);$('indexValue').textContent=fmt(v.lph,3);
   for(const [id,val] of [['highlightCount',v.b],['darkCount',v.r]])$(id).textContent=val?`${val.n.toLocaleString()}画素${val.excluded?` / 除外 ${(val.excluded/val.total*100).toFixed(1)}%`:''}`:'領域を選択してください';
@@ -30,7 +32,7 @@ function update(){
   else if(v.b&&v.r&&((v.b.excluded/v.b.total)>.2||(v.r.excluded/v.r.total)>.2))$('autoNote').textContent='除外画素が20%を超えています。露出や領域を見直してください。';
   else if(S.rois.highlight&&S.rois.dark)$('autoNote').textContent=(S.profileApplied?.warnings?.join(' ')||'青枠が反射の明るい帯、赤枠が移行領域を越えた暗い髪か確認してください。')+(S.method==='auto-lab'?' D1プロファイルでLab曲線を確認できます。':'');
   else $('autoNote').textContent='背景や地肌を避けて「髪の範囲」を囲むと、自動検出の範囲を限定できます。';
-  $('hint').textContent=!has?'画像はこのブラウザー内で処理されます。':S.lassoDraft?'囲んで離すと確定。指2本で表示を動かすと、描きかけの線は取消。':S.interaction==='pan'?'ドラッグで画像を移動。指2本・ホイールでズーム。対象を選び「描く」で描画。':S.interaction==='adjust'?'枠をドラッグして調整。右下の角でサイズ変更。指2本なら画像のズーム・移動。':`「${labels[S.tool]}」を${S.selectionShape==='freehand'?'フリーハンド':'矩形'}で囲んで離すと確定。タップだけでは描画しません。`;
+  $('hint').textContent=!has?'画像はこのブラウザー内で処理されます。':S.lassoDraft?'囲んで離すと確定。指2本で表示を動かすと、描きかけの線は取消。':S.interaction==='pan'?'ドラッグで画像を移動。指2本・ホイールでズーム。対象を選ぶと描画開始。':S.interaction==='adjust'?'枠をドラッグして調整。右下の角でサイズ変更。指2本なら画像のズーム・移動。':`「${labels[S.tool]}」を${S.selectionShape==='freehand'?'フリーハンド':'矩形'}で囲みます。続けて描き直せます。2本指で拡大・移動。`;
   syncInteraction();ExportUI?.sync();
   renderOverlay();syncCoords();$('recordCount').textContent=S.records.length;
 }
@@ -84,53 +86,155 @@ function syncInteraction(){const has=enabledImage();all('button[data-interaction
 function snapshot(){return structuredClone({rois:S.rois,method:S.method,confirmed:S.confirmed,profileApplied:S.profileApplied});}
 function remember(before){undoStack.push(before);if(undoStack.length>20)undoStack.shift();redoStack.length=0;}
 function restore(state){Object.assign(S,structuredClone(state));}
-function historyStep(redo=false){if(!enabledImage())return;navigation?.cancel();discardLasso();const from=redo?redoStack:undoStack,to=redo?undoStack:redoStack;if(!from.length)return;to.push(snapshot());restore(from.pop());S.interaction='pan';PU?.invalidate();update();}
-function focusCanvas(on){document.body.classList.toggle('canvas-focus',on);$('focusCanvas').setAttribute('aria-pressed',String(on));$('focusCanvas').textContent=on?'通常表示':'集中表示';requestAnimationFrame(resizeViewer);}
+function historyStep(redo=false){if(!enabledImage())return;navigation?.cancel();discardLasso();const from=redo?redoStack:undoStack,to=redo?undoStack:redoStack;if(!from.length)return;to.push(snapshot());restore(from.pop());
+  if(S.profileApplied)PU?.adopt?.(S.profileApplied);
+  else PU?.invalidate();
+  update();}
+function showCanvas(on){
+  document.body.classList.toggle('canvas-focus',on);
+  const button=$('focusCanvas');
+  button.setAttribute('aria-pressed',String(on));
+  button.textContent=on?'完了':'全画面';
+  button.title=on?'測定画面に戻る':'全画面で描く';
+  requestAnimationFrame(resizeViewer);
+}
+async function focusCanvas(on){
+  navigation.cancel();
+  if(on){
+    setInteraction('draw');
+    $('toast').classList.remove('visible');
+  }
+  showCanvas(on);
+  try{
+    if(on && document.fullscreenEnabled){
+      await document.documentElement.requestFullscreen({navigationUI:'hide'});
+    }else if(!on && document.fullscreenElement){
+      await document.exitFullscreen();
+    }
+  }catch{
+    if(on)toast('このブラウザーでは画面内いっぱいに表示します。');
+  }
+}
+document.addEventListener('fullscreenchange',()=>{
+  if(!document.fullscreenElement)showCanvas(false);
+  else requestAnimationFrame(resizeViewer);
+});
 
 const colors={highlight:'#4f8cf2',dark:'#ed7774',area:'#89b399'},labels={highlight:'B · ハイライト',dark:'R · 暗部',area:'髪の範囲'};
 function renderOverlay(){
   const svg=$('overlay');svg.replaceChildren();if(!S.image)return;svg.setAttribute('viewBox',`0 0 ${S.image.width} ${S.image.height}`);const k=S.image.width/Math.max(10,$('imageWrap').clientWidth),font=11*k,handle=9*k;
   function el(tag,attr){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [a,v]of Object.entries(attr))e.setAttribute(a,v);svg.appendChild(e);return e;}
-  for(const key of ['area','highlight','dark']){const r=S.rois[key];if(!r)continue;const color=colors[key];el('path',{d:Regions.path(r),'fill-rule':'evenodd',fill:color,'fill-opacity':key==='area'?.015:.07,stroke:color,'stroke-width':key==='area'?1.3:2,'vector-effect':'non-scaling-stroke','stroke-dasharray':key==='area'?'6 4':'none','data-roi':key});
-    const labelWidth=(key==='highlight'?97:key==='dark'?66:72)*k,labelY=Math.max(0,r.y-21*k);el('rect',{x:r.x,y:labelY,width:Math.min(labelWidth,S.image.width-r.x),height:21*k,fill:color,rx:2*k,'pointer-events':'none'});const t=el('text',{x:r.x+6*k,y:labelY+14*k,fill:'#fff','font-size':font,'font-family':'sans-serif','pointer-events':'none'});t.textContent=key==='dark'&&(S.method.startsWith('profile')||S.method==='auto-lab')?'D1 · 暗部':labels[key];
+  for(const key of ['area','highlight','dark']){
+    if(S.lassoDraft?.key===key)continue;
+    const r=S.rois[key];if(!r)continue;const color=colors[key];el('path',{d:Regions.path(r),'fill-rule':'evenodd',fill:color,'fill-opacity':key==='area'?.015:.07,stroke:color,'stroke-width':key==='area'?1.3:2,'vector-effect':'non-scaling-stroke','stroke-dasharray':key==='area'?'6 4':'none','data-roi':key});
+    if(drag?.started || S.lassoDraft)continue;
+    const labelWidth=(key==='highlight'?97:key==='dark'?66:72)*k;
+    const labelY=key==='dark' && r.y+r.h+21*k<S.image.height ? r.y+r.h : Math.max(0,r.y-21*k);
+    el('rect',{x:r.x,y:labelY,width:Math.min(labelWidth,S.image.width-r.x),height:21*k,fill:color,rx:2*k,'pointer-events':'none'});const t=el('text',{x:r.x+6*k,y:labelY+14*k,fill:'#fff','font-size':font,'font-family':'sans-serif','pointer-events':'none'});t.textContent=key==='dark'&&(S.method.startsWith('profile')||S.method==='auto-lab')?'D1 · 暗部':labels[key];
     if(S.interaction==='adjust')el('rect',{x:r.x+r.w-handle/2,y:r.y+r.h-handle/2,width:handle,height:handle,fill:'#fff',stroke:color,'stroke-width':1.5,'vector-effect':'non-scaling-stroke','data-resize':key,style:'cursor:nwse-resize'});
   }
-  PU?.augmentOverlay(svg,k);
+  if(!drag?.started && !S.lassoDraft)PU?.augmentOverlay(svg,k);
   if(S.lassoDraft){const d=S.lassoDraft,p=d.points;el('path',{d:'M'+p.map(q=>q.join(' ')).join('L')+(p.length>=3?'Z':''),fill:colors[d.key],'fill-opacity':.12,'fill-rule':'evenodd',stroke:colors[d.key],'stroke-width':2,'vector-effect':'non-scaling-stroke','stroke-dasharray':'5 3','pointer-events':'none'});for(const q of p.length<20?p:[p[0]])el('circle',{cx:q[0],cy:q[1],r:3*k,fill:'#fff',stroke:colors[d.key],'stroke-width':1.5,'vector-effect':'non-scaling-stroke','pointer-events':'none'});}
 }
 let overlayFrame=0;function scheduleOverlay(){if(!overlayFrame)overlayFrame=requestAnimationFrame(()=>{overlayFrame=0;renderOverlay();});}
 function discardLasso(){S.lassoDraft=null;drag=null;}
 function setInteraction(mode){navigation?.cancel();discardLasso();S.interaction=mode;update();}
-function setTool(t){navigation?.cancel();discardLasso();if(t!=='inspect'){S.tool=t;$('roiSelect').value=t;}S.interaction='pan';update();}
+function setTool(t){navigation?.cancel();discardLasso();if(t!=='inspect'){S.tool=t;$('roiSelect').value=t;}S.interaction=t==='inspect'?'pan':'draw';update();}
 function point(e){const b=$('overlay').getBoundingClientRect();return {x:Math.max(0,Math.min(S.image.width,(e.clientX-b.left)/b.width*S.image.width)),y:Math.max(0,Math.min(S.image.height,(e.clientY-b.top)/b.height*S.image.height))};}
 function addLassoPoint(p){const d=S.lassoDraft;if(!d)return;const last=d.points.at(-1),min=.7*S.image.width/Math.max(10,$('imageWrap').clientWidth);if(!last||Math.hypot(p.x-last[0],p.y-last[1])>=min){d.points.push([p.x,p.y]);if(d.points.length>6000)d.points=d.points.filter((p,i)=>i%2===0||i===d.points.length-1);}}
-function commitEdit(before){remember(before);S.interaction='pan';changed();}
-function closeLasso(){const d=S.lassoDraft;if(!d||!S.image)return;const tolerance=.35*S.image.width/Math.max(10,$('imageWrap').clientWidth),r=Regions.polygon(Regions.simplify(d.points,tolerance),S.image.width,S.image.height);if(!r||r.points.length<3||Regions.mask(r,S.image.width,S.image.height).total<4){S.lassoDraft=null;drag=null;update();toast('内側に面積ができるように囲んでください。');return;}S.lassoDraft=null;drag=null;S.rois[d.key]=r;if(d.key!=='area')S.method='manual';commitEdit(d.before);}
+function estimateDark(afterEdit=false){
+  if(!enabledImage() || !S.rois.highlight)return;
+  try{
+    const profile=GlossProfile.buildHighlightProfile(S.image,S.rois.area,S.rois.highlight,
+      $('exclude').checked,Number($('profileSmooth').value),$('profileMetric').value);
+    const result=GlossProfile.estimate(profile,{height:Number($('d1Height').value)});
+    if(!afterEdit)remember(snapshot());
+    S.rois.dark=result.dark;
+    S.method='profile-selected-h';
+    S.confirmed=false;
+    S.profileApplied={...result,usedHighlightCandidate:false};
+    PU.adopt(result);
+    update();
+    if(!afterEdit)toast('指定したハイライトの下に暗部を設定しました。');
+  }catch(error){
+    if(afterEdit){
+      S.rois.dark=null;
+      changed();
+    }
+    PU.useSelectedHighlight?.();
+    $('autoNote').textContent=error.message;
+    toast(error.message);
+  }
+}
+function commitEdit(before,key){
+  remember(before);
+  if(key==='highlight' && $('linkDark').checked){
+    estimateDark(true);
+    return;
+  }
+  changed();
+}
+function closeLasso(){const d=S.lassoDraft;if(!d||!S.image)return;const tolerance=.35*S.image.width/Math.max(10,$('imageWrap').clientWidth),r=Regions.polygon(Regions.simplify(d.points,tolerance),S.image.width,S.image.height);if(!r||r.points.length<3||Regions.mask(r,S.image.width,S.image.height).total<4){S.lassoDraft=null;drag=null;update();toast('内側に面積ができるように囲んでください。');return;}S.lassoDraft=null;drag=null;S.rois[d.key]=r;if(d.key!=='area')S.method='manual';commitEdit(d.before,d.key);}
 function beginEdit(e){const p=point(e.raw);let key=S.tool,kind=S.selectionShape==='freehand'?'freehand':'draw';if(S.interaction==='adjust'){key=e.raw.target.dataset.resize||e.raw.target.dataset.roi;if(!key)return false;kind=e.raw.target.dataset.resize?'resize':'move';}S.tool=key;$('roiSelect').value=key;drag={id:e.id,key,kind,start:p,screen:[e.raw.clientX,e.raw.clientY],started:false,before:snapshot(),old:S.rois[key]?structuredClone(S.rois[key]):null};return true;}
 function moveEdit(e){if(!drag||!S.image)return;const p=point(e.raw),d=drag,dx=p.x-d.start.x,dy=p.y-d.start.y,W=S.image.width,H=S.image.height;if(!d.started){if(Math.hypot(e.raw.clientX-d.screen[0],e.raw.clientY-d.screen[1])<5)return;d.started=true;if(d.kind==='freehand'){S.lassoDraft={key:d.key,points:[[d.start.x,d.start.y]],before:d.before};update();}}
   if(d.kind==='freehand'){const samples=e.raw.getCoalescedEvents?.();for(const sample of samples?.length?samples:[e.raw])addLassoPoint(point(sample));scheduleOverlay();return;}
   let r;if(d.kind==='draw')r={x:Math.min(p.x,d.start.x),y:Math.min(p.y,d.start.y),w:Math.max(1,Math.abs(dx)),h:Math.max(1,Math.abs(dy))};else if(d.kind==='move')r={...d.old,x:Math.max(0,Math.min(W-d.old.w,d.old.x+dx)),y:Math.max(0,Math.min(H-d.old.h,d.old.y+dy))};else r={...d.old,w:Math.max(1,d.old.w+dx),h:Math.max(1,d.old.h+dy)};S.rois[d.key]=d.kind==='draw'?A.rect(r,W,H):Regions.transform(d.old,r,W,H);scheduleOverlay();syncCoords();
 }
 function cancelEdit(){if(drag){restore(drag.before);drag=null;}S.lassoDraft=null;update();}
-function endEdit(e){if(!drag)return;moveEdit(e);const d=drag;drag=null;if(!d.started)return;if(d.kind==='freehand'){addLassoPoint(point(e.raw));closeLasso();return;}if(d.kind==='draw'&&(S.rois[d.key].w<3||S.rois[d.key].h<3)){restore(d.before);update();toast('領域に面積ができるように囲んでください。');return;}if(d.key!=='area')S.method='manual';commitEdit(d.before);}
+function endEdit(e){if(!drag)return;moveEdit(e);const d=drag;drag=null;if(!d.started)return;if(d.kind==='freehand'){addLassoPoint(point(e.raw));closeLasso();return;}if(d.kind==='draw'&&(S.rois[d.key].w<3||S.rois[d.key].h<3)){restore(d.before);update();toast('領域に面積ができるように囲んでください。');return;}if(d.key!=='area')S.method='manual';commitEdit(d.before,d.key);}
 navigation=V.gestures({getView:view,setView,getMode:()=>S.interaction,beginEdit,moveEdit,endEdit,cancelEdit});
 function pointer(e){const box=$('stage').getBoundingClientRect();return {id:e.pointerId,x:e.clientX-box.left-$('stage').clientLeft,y:e.clientY-box.top-$('stage').clientTop,button:e.button,forcePan:spaceHeld||e.button===1,raw:e};}
 const stage=$('stage');stage.addEventListener('pointerdown',e=>{if(!enabledImage()||e.target.closest('button,input,select'))return;if(navigation.down(pointer(e))){stage.setPointerCapture(e.pointerId);stage.focus({preventScroll:true});e.preventDefault();}});stage.addEventListener('pointermove',e=>navigation.move(pointer(e)));stage.addEventListener('pointerup',e=>navigation.up(pointer(e)));stage.addEventListener('pointercancel',e=>navigation.up(pointer(e),true));stage.addEventListener('lostpointercapture',e=>navigation.up(pointer(e),true));
 stage.addEventListener('wheel',e=>{if(!enabledImage())return;e.preventDefault();const p=pointer(e);zoomTo(S.zoom*Math.exp(-e.deltaY*(e.deltaMode===1?.035:.002)),p);},{passive:false});
 $('cancelLasso').addEventListener('click',()=>{navigation.cancel();discardLasso();update();});
-$('selectionShape').addEventListener('change',()=>{navigation.cancel();discardLasso();S.selectionShape=$('selectionShape').value;S.interaction='pan';update();});
+$('selectionShape').addEventListener('change',()=>{navigation.cancel();discardLasso();S.selectionShape=$('selectionShape').value;S.interaction='draw';update();});
 all('button[data-interaction]').forEach(b=>b.addEventListener('click',()=>setInteraction(b.dataset.interaction)));
 all('[data-mode]').forEach(b=>b.addEventListener('click',()=>{navigation.cancel();discardLasso();S.interaction='pan';update();}));
-document.addEventListener('keydown',e=>{if(e.target.matches('input,textarea,select')||!enabledImage()||document.querySelector('dialog[open]'))return;const canvasKey=stage.contains(e.target)||e.target===stage;if(e.key==='Escape'){navigation.cancel();discardLasso();S.interaction='pan';focusCanvas(false);update();return;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();historyStep(e.shiftKey);return;}if(!canvasKey)return;if(e.code==='Space'){e.preventDefault();if(!spaceHeld){navigation.cancel();spaceHeld=true;syncInteraction();}return;}if(['+','=','-','0','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();if(e.key==='0')fitView();else if(e.key==='+'||e.key==='=')zoomTo(S.zoom*1.25);else if(e.key==='-')zoomTo(S.zoom/1.25);else{navigation.cancel();const delta={ArrowLeft:[50,0],ArrowRight:[-50,0],ArrowUp:[0,50],ArrowDown:[0,-50]}[e.key];setView(V.pan(view(),...delta));}}});
+document.addEventListener('keydown',e=>{if((e.key!=='Escape'&&e.target.matches('input,textarea,select'))||!enabledImage()||document.querySelector('dialog[open]'))return;const canvasKey=stage.contains(e.target)||e.target===stage;if(e.key==='Escape'){if(document.body.classList.contains('canvas-focus'))focusCanvas(false);else setInteraction('pan');return;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();historyStep(e.shiftKey);return;}if(!canvasKey)return;if(e.code==='Space'){e.preventDefault();if(!spaceHeld){navigation.cancel();spaceHeld=true;syncInteraction();}return;}if(['+','=','-','0','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();if(e.key==='0')fitView();else if(e.key==='+'||e.key==='=')zoomTo(S.zoom*1.25);else if(e.key==='-')zoomTo(S.zoom/1.25);else{navigation.cancel();const delta={ArrowLeft:[50,0],ArrowRight:[-50,0],ArrowUp:[0,50],ArrowDown:[0,-50]}[e.key];setView(V.pan(view(),...delta));}}});
 document.addEventListener('keyup',e=>{if(e.code==='Space'){spaceHeld=false;syncInteraction();}});window.addEventListener('blur',()=>{spaceHeld=false;navigation.cancel();syncInteraction();});
 $('undoRoi').addEventListener('click',()=>historyStep());$('redoRoi').addEventListener('click',()=>historyStep(true));$('focusCanvas').addEventListener('click',()=>focusCanvas(!document.body.classList.contains('canvas-focus')));
 
 function syncCoords(){const r=S.rois[$('roiSelect').value];for(const [id,key]of [['roiX','x'],['roiY','y'],['roiW','w'],['roiH','h']]){if(document.activeElement!==$(id))$(id).value=r?r[key]:'';$(id).max=S.image?(key==='x'||key==='w'?S.image.width:S.image.height):'';}}
-function autoDetect(){if(!enabledImage())return;navigation.cancel();discardLasso();$('autoBtn').disabled=true;$('autoBtn').textContent='候補を検出中…';requestAnimationFrame(()=>setTimeout(()=>{try{const area=S.rois.area||{x:S.image.width*.05,y:S.image.height*.05,w:S.image.width*.9,h:S.image.height*.9},r=A.autoDetect(S.image,area,$('exclude').checked,(Number($('profileWidth').value)||25)/100);if(!r){toast('Labの明部・D1を推定できません。明るい帯とその下の平坦な暗部40行以上を囲み、D1タブで近似条件を調整してください。');return;}remember(snapshot());S.rois.highlight=r.highlight;S.rois.dark=r.dark;S.method='auto-lab';S.rois.area=r.profile.searchArea||r.profile.area;S.profileApplied={...r,usedHighlightCandidate:true};S.confirmed=false;PU?.adopt?.(r);setTool('inspect');toast('2つの候補を表示しました。背景や地肌が入っていないか確認してください。');}catch{toast('検出できませんでした。手動で領域を選択してください。');}finally{$('autoBtn').innerHTML='<svg viewBox="0 0 20 20"><path d="m4 16 9-9m-1-4 1 3 3 1-3 1-1 3-1-3-3-1 3-1ZM5 2v4M3 4h4m9 8v5m-2-2h4"/></svg>Labで領域を自動検出';update();}},30));}
+function autoDetect(){
+  if(!enabledImage())return;
+  navigation.cancel();
+  discardLasso();
+  const source=S.image,button=$('autoBtn');
+  const area=S.rois.area || A.rect({x:source.width*.05,y:source.height*.05,
+    w:source.width*.9,h:source.height*.9},source.width,source.height);
+  const before=snapshot();
+  button.disabled=true;
+  requestAnimationFrame(()=>setTimeout(()=>{
+    if(source!==S.image || !enabledImage() || drag || JSON.stringify(before.rois)!==JSON.stringify(S.rois)){
+      update();
+      return;
+    }
+    let highlight=null, reason='';
+    const result=A.autoDetect(source,area,$('exclude').checked,(Number($('profileWidth').value)||25)/100,{
+      onHighlight:region=>{highlight=region;},
+      onError:error=>{reason=error.message;}
+    });
+    if(!highlight){
+      update();
+      toast(reason || '髪の範囲を囲み直してください。');
+      return;
+    }
+    remember(before);
+    S.rois={area,highlight,dark:result?.dark??null};
+    S.confirmed=false;
+    S.method='auto-lab';
+    S.profileApplied=result?{...result,usedHighlightCandidate:true}:null;
+    if(result)PU.adopt(result);
+    else PU.useSelectedHighlight();
+    setTool('inspect');
+    if(!result)$('autoNote').textContent=reason;
+    toast(result?'明部と暗部を検出しました。位置を確認してください。':'明部のみ検出しました。'+reason);
+  },30));
+}
 function getRecord(fullProfile=true){const v=stats(),id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');return {schema:'hair-gloss-rgb-v1',id,createdAt:new Date().toISOString(),name:$('sampleName').value.trim()||'名称未設定',demo:S.demo,image:{filename:S.filename,width:S.image.width,height:S.image.height,sha256:S.demo?null:S.digest,sourceId:S.digest,development:S.development},method:S.method,confirmed:S.confirmed,settings:{rgb:S.development?'DNG developed sRGB uint16 / 257 (0-255)':'browser-decoded sRGB uint8 (0-255)',excludeClipped:$('exclude').checked,clipHigh:250,clipLow:5,alphaMin:250},regions:structuredClone(S.rois),profileAnalysis:profileExport(fullProfile),statistics:{highlight:v.b,dark:v.r},result:{b:v.b?.mean[2]??null,r:v.r?.mean[0]??null,lph:v.lph}};}
 function profileExport(full){if(!S.profileApplied)return null;const p=structuredClone(S.profileApplied);if(!full){delete p.profile.raw;delete p.profile.smoothed;delete p.profile.validCounts;delete p.profile.lab;}return p;}
 function recordGroup(r){return JSON.stringify([r.name,!!r.demo,r.method,r.settings?.excludeClipped,r.profileAnalysis?.method??null,r.profileAnalysis?.profile?.metric??null,r.profileAnalysis?.profile?.sampling?.widthFraction??1,r.profileAnalysis?.height??null,r.profileAnalysis?.profile?.window??null,r.image.development?.pipeline||'browser-srgb8',r.regions?.highlight?.shape||'rect',r.regions?.dark?.shape||'rect']);}
-function methodLabel(r){return ({'auto-lab':'Lab自動候補','profile-lab':'Lab D1曲線','profile-lab-manual':'Lab D1・境界補正',auto:'旧自動候補',manual:'手動選択',profile:'D1曲線', 'profile-manual':'D1曲線・境界補正'})[r.method]||r.method;}
+function methodLabel(r){return ({'auto-lab':'Lab自動候補','profile-selected-h':'手動明部・自動D1','profile-lab':'Lab D1曲線','profile-lab-manual':'Lab D1・境界補正',auto:'旧自動候補',manual:'手動選択',profile:'D1曲線', 'profile-manual':'D1曲線・境界補正'})[r.method]||r.method;}
 function persist(){try{localStorage.setItem(STORAGE,JSON.stringify(S.records));return true;}catch{toast('ブラウザーに保存できません。記録画面からCSVを書き出してください。');return false;}}
 function saveRecord(){if($('saveRecord').disabled)return;const r=getRecord(false);if(S.records.some(x=>(x.image.sourceId||x.image.sha256)===(r.image.sourceId||r.image.sha256)&&recordGroup(x)===recordGroup(r))){toast('この画像は同じ状態・測定方法で記録済みです。修正する場合は記録画面で元の記録を削除してください。');return;}if(S.records.length>=1000){toast('記録は1,000件までです。CSVを書き出して古い記録を削除してください。');return;}S.records.push(r);const ok=persist();update();toast(ok?`「${r.name}」を記録しました${r.demo?'（サンプル）':''}。`:'記録は一時保持中です。CSVを書き出してください。');}
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
@@ -152,13 +256,22 @@ $('cancelLoad').addEventListener('click',()=>{++loadSeq;rawLoader.cancel();S.loa
 $('openFile').addEventListener('click',()=>$('fileInput').click());$('fileInput').addEventListener('change',e=>loadFile(e.target.files[0]));$('demoBtn').addEventListener('click',demo);
 all('[data-channel]').forEach(b=>b.addEventListener('click',()=>setChannel(b.dataset.channel)));all('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(enabledImage())setChannel(b.dataset.view);}));all('[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
 $('mono').addEventListener('change',()=>{renderImage();renderThumbs();});$('exclude').addEventListener('change',changed);$('roiSelect').addEventListener('change',syncCoords);
-$('applyCoords').addEventListener('click',()=>{if(!enabledImage())return;const a=['roiX','roiY','roiW','roiH'].map(id=>$(id).value.trim()===''?NaN:Number($(id).value));if(a.some(v=>!Number.isFinite(v))||a[2]<1||a[3]<1){toast('X・Y・幅・高さを正しく入力してください。');return;}const key=$('roiSelect').value;navigation.cancel();discardLasso();remember(snapshot());S.rois[key]=Regions.transform(S.rois[key],{x:a[0],y:a[1],w:a[2],h:a[3]},S.image.width,S.image.height);if(key!=='area')S.method='manual';changed();});
-$('clearRoi').addEventListener('click',()=>{const key=S.tool;navigation.cancel();discardLasso();remember(snapshot());S.rois[key]=null;changed();});$('resetRoi').addEventListener('click',()=>{navigation.cancel();discardLasso();remember(snapshot());S.rois={area:null,highlight:null,dark:null};changed();});$('autoBtn').addEventListener('click',autoDetect);$('confirmBtn').addEventListener('click',()=>{S.confirmed=true;update();toast('領域を確定しました。');});
+$('applyCoords').addEventListener('click',()=>{if(!enabledImage())return;const a=['roiX','roiY','roiW','roiH'].map(id=>$(id).value.trim()===''?NaN:Number($(id).value));if(a.some(v=>!Number.isFinite(v))||a[2]<1||a[3]<1){toast('X・Y・幅・高さを正しく入力してください。');return;}const key=$('roiSelect').value;navigation.cancel();discardLasso();const before=snapshot();S.rois[key]=Regions.transform(S.rois[key],{x:a[0],y:a[1],w:a[2],h:a[3]},S.image.width,S.image.height);commitEdit(before,key);});
+$('autoDarkBtn').addEventListener('click',()=>{
+  navigation.cancel();
+  estimateDark();
+});
+$('linkDark').addEventListener('change',()=>{
+  if($('linkDark').checked && S.rois.highlight)estimateDark();
+});
+$('clearRoi').addEventListener('click',()=>{const key=S.tool;navigation.cancel();discardLasso();remember(snapshot());S.rois[key]=null;
+  if(key==='highlight' && S.profileApplied?.profile.manualHighlight)S.rois.dark=null;
+  changed();});$('resetRoi').addEventListener('click',()=>{navigation.cancel();discardLasso();remember(snapshot());S.rois={area:null,highlight:null,dark:null};changed();});$('autoBtn').addEventListener('click',autoDetect);$('confirmBtn').addEventListener('click',()=>{S.confirmed=true;update();toast('領域を確定しました。');});
 $('zoomIn').addEventListener('click',()=>zoomTo(S.zoom*1.25));$('zoomOut').addEventListener('click',()=>zoomTo(S.zoom/1.25));$('fitBtn').addEventListener('click',fitView);$('zoomRange').addEventListener('input',()=>zoomTo(Number($('zoomRange').value)/100));new ResizeObserver(resizeViewer).observe($('stage'));
 all('[data-download]').forEach(b=>b.addEventListener('click',()=>downloadChannel(Number(b.dataset.download))));$('saveRecord').addEventListener('click',saveRecord);$('helpBtn').addEventListener('click',()=>$('helpDialog').showModal());$('historyBtn').addEventListener('click',()=>{showHistory();$('historyDialog').showModal();});all('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));all('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}}));$('exportCsv').addEventListener('click',exportCsv);
 $('clearHistory').addEventListener('click',()=>{if(window.confirm('すべての測定記録を削除します。CSVの書き出しは済んでいますか？')){S.records=[];persist();showHistory();update();}});
 document.addEventListener('paste',e=>{if(e.target.matches('input,textarea'))return;const f=[...e.clipboardData.items].find(x=>x.type.startsWith('image/'))?.getAsFile();if(f){e.preventDefault();loadFile(f);}});let depth=0;document.addEventListener('dragenter',e=>{if([...e.dataTransfer.types].includes('Files')){e.preventDefault();depth++;$('stage').classList.add('dragover');}});document.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault();});document.addEventListener('dragleave',()=>{if(--depth<=0){depth=0;$('stage').classList.remove('dragover');}});document.addEventListener('drop',e=>{e.preventDefault();depth=0;$('stage').classList.remove('dragover');if(e.dataTransfer.files.length)loadFile(e.dataTransfer.files[0]);});
-PU=createGlossProfileUI({getImage:()=>S.image,getArea:()=>S.rois.area,setArea:r=>{S.rois.area=Regions.normalize(r,S.image.width,S.image.height);S.confirmed=false;},isLoading:()=>S.loading,exclude:()=>$('exclude').checked,refresh:update,resize:resizeViewer,chooseArea:()=>{setTool('area');setInteraction('draw');},notify:toast,download,basename,apply:(r,useH)=>{navigation.cancel();remember(snapshot());S.interaction='pan';S.rois.dark={...r.dark};if(useH)S.rois.highlight={...r.highlight};S.profileApplied={...r,usedHighlightCandidate:useH};S.method=r.profile.metric==='lab'?(r.manualBoundary?'profile-lab-manual':'profile-lab'):(r.manualBoundary?'profile-manual':'profile');S.confirmed=false;update();}});
+PU=createGlossProfileUI({getImage:()=>S.image,getHighlight:()=>S.rois.highlight,getArea:()=>S.rois.area,setArea:r=>{S.rois.area=Regions.normalize(r,S.image.width,S.image.height);S.confirmed=false;},isLoading:()=>S.loading,exclude:()=>$('exclude').checked,refresh:update,resize:resizeViewer,chooseArea:()=>{setTool('area');setInteraction('draw');},notify:toast,download,basename,apply:(r,useH)=>{navigation.cancel();remember(snapshot());S.interaction='pan';S.rois.dark={...r.dark};if(useH)S.rois.highlight={...r.highlight};S.profileApplied={...r,usedHighlightCandidate:useH};S.method=r.profile.manualHighlight?'profile-selected-h':r.profile.metric==='lab'?(r.manualBoundary?'profile-lab-manual':'profile-lab'):(r.manualBoundary?'profile-manual':'profile');S.confirmed=false;update();}});
 ExportUI=createGlossExportUI({canExport:()=>enabledImage()&&S.exportValid&&!S.lassoDraft&&!drag?.started,capture:()=>({image:S.image,record:getRecord(),base:basename()})});
 update();
 })();

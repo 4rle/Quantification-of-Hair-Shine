@@ -157,3 +157,89 @@ button:enabled:active, .button[href]:active { transform: translateY(1px); }
 @media (max-width: 1050px) {
   .zoom-slider-label { display: none; }
 }
+
+/* Keep drawing tools in reach in both the editor and full-screen view. */
+.dark-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dark-link input { margin: 0; width: 17px; height: 17px; accent-color: var(--accent); }
+#autoDarkBtn { margin-top: 8px; font-size: 13px; }
+.selectionbar { flex-wrap: wrap; }
+.selectionbar .tools { flex: 1 0 auto; }
+.canvas-focus .work {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #f8faf9;
+  min-height: 0;
+}
+.canvas-focus .hint, .canvas-focus .mobile-measure,
+.canvas-focus .viewbar > :not(.zooms) { display: none; }
+.canvas-focus .viewbar {
+  position: absolute;
+  top: calc(7px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  margin: 0;
+}
+.canvas-focus .canvas-toolbar, .canvas-focus .selectionbar {
+  margin: 0;
+  padding: 5px 12px;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.canvas-focus .selectionbar { justify-content: center; }
+.canvas-focus .selectionbar .tools { flex: 0 1 auto; flex-wrap: nowrap; }
+.canvas-focus .stage {
+  min-height: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: #1c2422;
+}
+.canvas-focus .canvas-actions #focusCanvas {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  padding-inline: 16px;
+}
+.canvas-focus .toast { bottom: 18%; width: max-content; }
+.canvas-focus .lasso-actions { display: none; }
+@media (max-width: 930px) {
+  .canvas-focus .zooms :is(.zoom-slider-label, input, output) { display: none; }
+  .canvas-focus .viewbar { top: calc(5px + env(safe-area-inset-top)); }
+}
+@media (max-width: 705px) {
+  .canvas-focus .viewbar { display: none; }
+  .canvas-focus .selectionbar { flex-wrap: wrap; gap: 0 8px; }
+  .canvas-focus .selectionbar .tools { flex: 1 0 100%; }
+  .canvas-focus .tools button { flex: 1; padding: 4px; font-size: 12px; }
+  .canvas-focus .target-label, .canvas-focus .shape-control label { display: none; }
+  .canvas-focus .canvas-toolbar, .canvas-focus .selectionbar { padding: 4px 6px; }
+  .canvas-focus .interaction-tools button { padding: 4px 7px; font-size: 12px; }
+  .canvas-focus .canvas-actions #focusCanvas { padding-inline: 10px; }
+}
+@media (max-width: 460px) {
+  .selectionbar .tools { flex-basis: 100%; }
+  .selectionbar .target-label, .selectionbar .shape-control label,
+  .interaction-tools button svg { display: none; }
+  .selectionbar .tools button, .interaction-tools button { font-size: 12px; padding: 4px 6px; }
+  .selectionbar .shape-control select { width: 112px; font-size: 12px; }
+  .canvas-actions button { min-width: 32px; padding: 3px; }
+  .canvas-toolbar, .canvas-focus .canvas-toolbar { gap: 2px; }
+  .canvas-actions #focusCanvas, .canvas-focus .canvas-actions #focusCanvas { margin: 0; padding: 5px; font-size: 12px; }
+}
+@media (max-height: 500px) and (min-width: 706px) {
+  .canvas-focus .canvas-toolbar, .canvas-focus .selectionbar { padding-block: 2px; }
+  .canvas-focus .viewbar { top: calc(4px + env(safe-area-inset-top)); }
+}

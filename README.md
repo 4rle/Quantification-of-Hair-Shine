@@ -20,6 +20,13 @@
 Buildless, browser-local image analysis. Serve `dist/`; no externally hosted scripts,
 analytics or image upload endpoint. The DNG decoder is vendored locally.
 
+## 明部と暗部の選び方
+
+- 「Labで領域を自動検出」は、髪の範囲内で一番上の明るい帯を優先します。測定幅の初期値は髪の範囲の25%です。
+- 「全画面」で描画を開始できます。対象を選んで矩形かフリーハンドで囲むと、続けて同じ対象を描き直せます。2本指で拡大・移動し、「完了」で戻ります。
+- 「暗部を自動選択」は初期状態でオンです。ハイライトを描くか位置を調整すると、その横幅で直下の暗部を探します。「今のハイライトから暗部を検出」でも再実行できます。
+- 次の輪までに暗部を40行確保できないときは、明部を残します。暗部を手で囲むか、D1プロファイルで高さを調整して「境界を推定」を押します。比較実験では高さの設定をそろえてください。
+
 ## Design
 
 Image-first editor on a white surface, with channel previews below the image and
@@ -46,21 +53,21 @@ classified: the user must restrict the hair area, inspect and confirm the result
 Manual dragging, freehand drawing and numeric ROI adjustments remain available.
 
 The shape selector provides a freehand lasso for the search area, H and D.
-Choose a target/shape, then explicitly enable Draw. A tap or less than 5 CSS px
+Selecting a target or shape activates Draw. A tap or less than 5 CSS px
 of motion leaves the previous region intact. Draw a closed outline and release
-to commit; the editor returns to Pan after each commit. Move/resize and numeric
+to commit; drawing stays active until the mode changes. Move/resize and numeric
 bounds transform the vertices together. Means, exclusions, valid counts and
 overlap checks use pixel centers inside the even-odd polygon, excluding its
 bounding-box margin. Freehand areas also constrain automatic candidates and D1.
 
 The viewport has independent Pan, ROI-adjustment and Draw modes. Navigation is
-the default, and selecting a target/shape never arms drawing. Plus/minus, a
+the initial mode on image load. Plus/minus, a
 slider and wheel zoom around the view center/cursor from fit (100%) to 1600%.
 The image can be panned by dragging, using arrow keys, holding Space, or with
 the middle mouse button. Two pointers always navigate: a second pointer rolls
 back any in-progress edit before starting a midpoint-anchored pinch/pan. After
 one finger lifts, editing stays blocked until all fingers lift. Fit recenters
-the image. Focus view enlarges the workspace without the browser fullscreen API.
+the image. Full-screen drawing uses the Fullscreen API with a fixed viewport fallback.
 Undo/redo stores the last 20 committed ROI states, including confirmation and
 D1 provenance; a new image clears this history. View transformations never
 touch the measurement source or exported original-coordinate geometry.
@@ -108,7 +115,7 @@ with human luster judgments require the proposed experiment.
 
 ## D1 profile tab
 
-The default and automatic detector are `lab-d65-profile-intersection-v2`.
+The default and automatic detector are `lab-d65-reflection-profile-v6`.
 Encoded sRGB is inverse-transferred to linear RGB, converted to XYZ and to
 CIELAB relative to D65/2 degree white (0.95047, 1, 1.08883). No D50 adaptation
 is performed: these are explicitly Lab D65 values, not CSS `lab()`. Per-pixel
@@ -117,7 +124,7 @@ C* is mean pixel chroma, not chroma of the mean a*/b*. Sixteen-bit DNG data are
 used before rounding. The original RGB B/R measurement is unchanged.
 
 Defaults: 9-row centered moving average; baseline = median row L* in the bottom
-20% of the selected region. Local peaks with >=50% of the largest amplitude
+20% of the selected region. Local peaks with >=25% of the largest amplitude
 and >=5 L* contrast are ranked by amplitude + 0.5*(baselineC - peakC).
 H is the contiguous interval around the selected peak with L* >=90% amplitude
 and C* <= peakC + max(1, 0.25*(baselineC - peakC)). Both lightness and chroma
@@ -202,7 +209,7 @@ no user-supplied Pixel 10 DNG was available for testing.
 zoom/pinch, bounded panning, second-pointer interruption, the remaining-finger
 lock and pointer cancellation. `node tests/editor-input.test.cjs` executes the
 actual application event handlers against a small in-memory DOM: tap gating,
-curved lasso commit, one-shot draw mode, rollback of a partially drawn rectangle
+curved lasso commit, continuous draw mode, rollback of a partially drawn rectangle
 on pinch, confirmation restoration, undo/redo and unchanged geometry during
 view-only pan. Browser QA checks zoom/pan without changed metrics, explicit
 drawing, undo/redo, focus view and switching back to the D1 tab.
@@ -234,36 +241,30 @@ PNG and JSON, retries saving a prepared file, and prepares a 4000x3000 fixture a
 standard and original sizes, with the standard PNG inspected after download; its JSON retains B=150, R=50, Lph=3 and original
 region coordinates.
 
-## Central sampling (2026-11-04)
+## Upper-ring sampling and manual highlights
 
-Automatic detection and the D1 tab now analyse a central vertical strip, default
-25% of the selected hair area's bounding width, rather than the full hair width.
-H and D1 share this x interval. Lab peak, chroma and intersection rules, H vertical
-extent, D1 height and RGB B/R calculation are retained. The strip is intersected
-with the original freehand mask. The centre is relative to the hair ROI, even if
-it is off-centre in the photograph; the user must draw the ROI around the hair.
-The 25% width is a tool default, not a value specified in the reference paper.
-Width can be set to 1–100% in the D1 tab, with 100% giving full-width profiles.
-Original search area is preserved separately from the sampled strip so repeated
-detection never compounds cropping. JSON/curve CSV/history retain the sampling
-rule and fraction; summaries distinguish widths and older full-width methods.
-`node tests/central.test.cjs` verifies off-centre centring, matching H/D1 width,
-outer-reflection rejection, repeat detection, width control and export provenance.
+Automatic detection probes up to 65 columns and groups adjacent, vertically
+overlapping half-height bands. The first distinct peak is chosen in each probe
+and in the resulting profile. Peaks must have at least 25% of maximum amplitude,
+5 L* contrast (12 for legacy Y) and 3 rows at half height. Adjacent maxima
+merge unless separated by at least max(3, smoothing width) rows with a drop
+of max(0.4 times minimum contrast, 20% of the smaller amplitude).
 
-## Two bright bands: select the lower band (2026-11-04)
+The default window spans 25% of the hair selection and can be changed to
+1–100%. Windows on the upper band are scored by peak lightness and contrast
+with missing coverage penalized. Those within 5% of the best score favor the
+hair selection's center. Narrow bands are centered within the window.
+The hair mask limits both H and D1. The original search area is retained for
+repeated detection. The 25% width and 5% tolerance are tool defaults.
 
-Peak selection now merges nearby local maxima into distinct bright bands and
-uses the bottommost confirmed band, even if the upper band is brighter. This
-prevents D1 selection between the two visible sides of a reflection ring.
-Candidate peaks need >=25% of maximum above-baseline amplitude and >=5 L*
-(or >=12 legacy Y), with half-height width >=3 original rows. Separate bands
-need distance >=max(3,smoothing width) and valley depth >=max(0.4*minimum
-contrast, 20% of the smaller amplitude). Small ripples remain one band. Within
-each band the existing Lab score chooses the representative peak. The lower
-band's descending fit determines D1; a failed fit does not silently choose an
-upper band. Baseline, central width, H extent, D1 height and B/R are retained.
-JSON and curve CSV record band count, candidate y positions, chosen y and rules.
-The UI reports multiple bands and the lower-band choice. Method versions changed
-to keep older detections separate in summaries. `tests/lower-band.test.cjs`
-covers a weaker lower band, two-band geometry, single band, small ripples/noise,
-RGB automatic detection, manual boundary overrides and export metadata.
+With a hand-selected H, the vertical profile uses its bounding width and
+the peak is constrained to the selected rows. The original rectangle or
+polygon supplies the B mean. Linked editing treats H and D1 as one undo step.
+An intervening sustained rise in brightness stops the automatic fit and
+prevents D1 extending into the next ring. Explicit boundary correction remains
+available. Detection metadata distinguishes manual H, upper-ring detection
+and earlier versions in JSON and history.
+
+Run `node tests/upper-band.test.cjs` and `node tests/central.test.cjs`
+for multiple rings, off-center and near-tied reflections, constrained H,
+insufficient dark rows, masks and export checks.
