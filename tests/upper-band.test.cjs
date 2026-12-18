@@ -59,3 +59,32 @@ const background=rings(()=>100);
 for(let i=0;i<width*17;i++)background.data.set([235,235,235,255],i*4);
 assert.ok(Math.abs(A.autoDetect(background).peak.y-55)<5);
 console.log('Upper ring, centered ties, offset strip, selected H, close rings and background rejection passed.');
+
+// A broad arc broken by strands, a central gap and a distracting glint.
+// The wider and brighter reflection below it must not dictate the width.
+function texturedHair(){
+  const width=1100,height=1200,data=new Uint8ClampedArray(width*height*4);
+  let seed=783;
+  function noise(){
+    seed=Math.imul(seed,1664525)+1013904223|0;
+    return (seed>>>0)/2**32-.5;
+  }
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const strand=Math.sin(x*1.43+Math.sin(y/67)*1.85);
+    const z=(y-245+58*((x-550)/295)**2)/68;
+    const upper=x>=265 && x<835 && !(x>535 && x<548)?Math.exp(-z*z)*85:0;
+    const lower=x>=150 && x<980?Math.exp(-(((y-702+35*Math.sin(x/93))/66)**2))*111:0;
+    const glint=x>=376 && x<406 && y>85 && y<107?80:0;
+    const level=33+10*strand+noise()*20+(upper+lower)*(1+.35*strand+noise()*.4)+glint;
+    data.set([level+3,level+1,level,255],(y*width+x)*4);
+  }
+  return {width,height,data};
+}
+const wide=A.autoDetect(texturedHair());
+assert.ok(wide);
+assert.ok(Math.abs(wide.profile.sampling.band.width-570)<25);
+assert.ok(Math.abs(wide.highlight.x+wide.highlight.w/2-550)<35);
+assert.ok(Math.abs(wide.peak.y-245)<15);
+assert.equal(wide.highlight.w,Math.round(wide.profile.sampling.band.width/4));
+assert.equal(wide.dark.w,wide.highlight.w);
+assert.equal(wide.dark.h,40);

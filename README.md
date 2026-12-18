@@ -115,7 +115,7 @@ with human luster judgments require the proposed experiment.
 
 ## D1 profile tab
 
-The default and automatic detector are `lab-d65-reflection-profile-v7`.
+The default and automatic detector are `lab-d65-reflection-profile-v8`.
 Encoded sRGB is inverse-transferred to linear RGB, converted to XYZ and to
 CIELAB relative to D65/2 degree white (0.95047, 1, 1.08883). No D50 adaptation
 is performed: these are explicitly Lab D65 values, not CSS `lab()`. Per-pixel
@@ -243,12 +243,13 @@ region coordinates.
 
 ## Upper-ring sampling and manual highlights
 
-Automatic detection probes up to 129 columns and groups adjacent, vertically
-overlapping half-height bands. The first distinct peak is chosen in each probe
-and in the resulting profile. Peaks must have at least 25% of maximum amplitude,
-5 L* contrast (12 for legacy Y) and 3 rows at half height. Adjacent maxima
-merge unless separated by at least max(3, smoothing width) rows with a drop
-of max(0.4 times minimum contrast, 20% of the smaller amplitude).
+Automatic detection averages adjacent strands in up to 129 vertical strips.
+It tracks multiple peaks per strip by local prominence and overlapping
+half-height intervals, bridging gaps of up to four probes. Short isolated
+patches above a wider reflection are filtered by relative support and
+prominence. The uppermost supported ring anchors the final profile. The
+final H peak uses the Lab score within that ring. A dashed horizontal guide
+shows its extent in the editor. The guide is excluded from the pixel data.
 
 The default window spans 25% of the detected upper ring (adjustable from
 1–100%). The detector refines the edges between probes in source pixels,
