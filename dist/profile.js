@@ -14,86 +14,92 @@
   }
   // Locate a band with narrow vertical probes before applying the measurement
   // window. Contrast is relative to local dark hair and independent of B/R.
-  function locateBand(image,search,exclude,window,metric,width){
-    const count=Math.min(65,search.w);
+  function locateBand(image,search,exclude,window,metric,widthFraction){
+    const count=Math.min(129,search.w);
     if(count<2)return null;
-    const probes=[];
     const baselineFrom=search.y+Math.floor(search.h*.8);
-    for(let i=0;i<count;i++){
-      const x=search.x+Math.round(i*(search.w-1)/(count-1));
+    function probeAt(x){
       const strip=Regions.clipRect(search,{x,y:search.y,w:1,h:search.h},image.width,image.height);
-      if(!strip||strip.h<12){probes.push(null);continue;}
+      if(!strip || strip.h<12)return null;
       const p=buildProfile(image,strip,exclude,window,metric);
-      const baselineStart=Math.max(strip.y,baselineFrom),end=strip.y+strip.h;
-      const baseline=median(p.raw.slice(baselineStart-strip.y));
-      if(baseline===null||end-baselineStart<3){probes.push(null);continue;}
+      const start=Math.max(strip.y,baselineFrom),end=strip.y+strip.h;
+      const baseline=median(p.raw.slice(start-strip.y));
+      if(baseline===null || end-start<3)return null;
       let peak;
-      try{({peak}=selectBrightBand(p,baseline,baselineStart,end-1));}
-      catch{probes.push(null);continue;}
+      try{({peak}=selectBrightBand(p,baseline,start,end-1));}
+      catch{return null;}
       const amplitude=p.smoothed[peak]-baseline,half=baseline+amplitude/2;
       let top=peak,bottom=peak;
-      while(top>0&&p.smoothed[top-1]>=half)top--;
-      while(bottom+1<p.smoothed.length&&p.smoothed[bottom+1]>=half)bottom++;
-      // Require a rise and a fall. A bright block touching the edge is not a band.
-      if(top===0||bottom===p.smoothed.length-1||!Number.isFinite(p.smoothed[top-1])||!Number.isFinite(p.smoothed[bottom+1])){
-        probes.push(null);continue;
-      }
-      probes.push({x:x+.5,amplitude,light:p.smoothed[peak],top:strip.y+top,bottom:strip.y+bottom});
+      while(top>0 && p.smoothed[top-1]>=half)top--;
+      while(bottom+1<p.smoothed.length && p.smoothed[bottom+1]>=half)bottom++;
+      if(!Number.isFinite(p.smoothed[top-1]) || !Number.isFinite(p.smoothed[bottom+1]))return null;
+      return {x,amplitude,light:p.smoothed[peak],top:strip.y+top,bottom:strip.y+bottom};
     }
-    // Find coherent reflections before ranking windows. An isolated shiny
-    // strand near an edge must not pull the whole measurement across the head.
-    const groups=[];
-    let group;
-    for(const probe of probes){
-      if(!probe)continue;
-      const previous=group?.at(-1);
-      if(!previous || probe.x-previous.x>2.1*search.w/(count-1) ||
-          probe.top>previous.bottom || probe.bottom<previous.top){
-        group=[];
-        groups.push(group);
-      }
-      group.push(probe);
-    }
+    const overlaps=(a,b)=>a && b && a.top<=b.bottom && b.top<=a.bottom;
     const step=(search.w-1)/(count-1);
-    const supported=groups.filter(g=>g.length>=Math.min(3,Math.ceil(width/step)));
+    const groups=[];
+    for(let i=0;i<count;i++){
+      const probe=probeAt(search.x+Math.round(i*step));
+      if(!probe)continue;
+      const previous=groups.at(-1)?.at(-1);
+      if(!overlaps(previous,probe) || probe.x-previous.x>Math.ceil(2*step))groups.push([]);
+      groups.at(-1).push(probe);
+    }
+    const supported=groups.filter(group=>group.length>=Math.min(count,3));
     if(!supported.length)return null;
-    const top=Math.min(...supported.map(g=>median(g.map(p=>p.top))));
-    const middle=search.x+search.w/2;
-    const choices=[];
-    for(const band of supported){
-      if(median(band.map(p=>p.top))>top+Math.max(window,median(band.map(p=>p.bottom-p.top))/2))continue;
-      const leftX=band[0].x,rightX=band.at(-1).x;
-      const centers=[(leftX+rightX)/2];
-      if(rightX-leftX>width){
-        centers.push(middle);
-        for(const p of band)centers.push(p.x);
+
+    // Refine both edges in source pixels. The probe spacing depends on the
+    // search box, so using only the outer probe centers would bias narrow rings.
+    function edge(probe,direction){
+      let inside=probe.x;
+      let outside=direction<0?Math.max(search.x-1,inside-Math.ceil(step)-1)
+        :Math.min(search.x+search.w,inside+Math.ceil(step)+1);
+      while(Math.abs(outside-inside)>1){
+        const x=Math.floor((outside+inside)/2);
+        if(overlaps(probe,probeAt(x)))inside=x;
+        else outside=x;
       }
+      return inside;
+    }
+
+    const top=Math.min(...supported.map(group=>median(group.map(p=>p.top))));
+    const choices=[];
+    for(const group of supported){
+      const tolerance=Math.max(window,median(group.map(p=>p.bottom-p.top))/2);
+      if(median(group.map(p=>p.top))>top+tolerance)continue;
+      const leftX=edge(group[0],-1),rightX=edge(group.at(-1),1)+1;
+      const width=rightX-leftX,centerX=(leftX+rightX)/2;
+      const band={leftX,rightX,centerX,width,probeCount:count};
+      const sampleWidth=Math.max(1,Math.round(width*widthFraction));
+      const centers=[centerX,...group.map(p=>p.x+.5)];
       for(const center of centers){
-        const x=Math.max(search.x,Math.min(search.x+search.w-width,Math.floor(center-width/2)));
-        const inside=band.filter(p=>p.x>=x && p.x<x+width);
+        const x=Math.max(leftX,Math.min(rightX-sampleWidth,Math.floor(center-sampleWidth/2)));
+        const inside=group.filter(p=>p.x>=x && p.x<x+sampleWidth);
         if(!inside.length)continue;
         const score=inside.reduce((sum,p)=>sum+(p.light+p.amplitude)/2,0) /
-          Math.max(inside.length,Math.floor(width/step));
-        choices.push({centerX:center,leftX,rightX,probeCount:count,score,distance:Math.abs(x+width/2-middle)});
+          Math.max(inside.length,Math.floor(sampleWidth/step));
+        const distance=Math.abs(x+sampleWidth/2-centerX);
+        choices.push({band,x,width:sampleWidth,score,distance});
       }
     }
     const best=Math.max(...choices.map(c=>c.score));
-    return choices.filter(c=>c.score>=best*.95).sort((a,b)=>a.distance-b.distance || b.score-a.score)[0]??null;
+    return choices.filter(c=>c.score>=best*.95)
+      .sort((a,b)=>a.distance-b.distance || b.score-a.score || b.band.width-a.band.width)[0]??null;
   }
   function buildCentralProfile(image,area,exclude=true,window=9,metric='lab',widthFraction=.25){
     if(!Number.isFinite(widthFraction)||widthFraction<=0||widthFraction>1)throw new Error('測定幅は1〜100%で指定してください。');
     const search=Regions.normalize(area,image.width,image.height);
     if(!search||search.h<12)throw new Error('髪の範囲を画像内に、高さ12画素以上で設定してください。');
-    const width=Math.max(1,Math.round(search.w*widthFraction));
-    const band=width<search.w?locateBand(image,search,exclude,window,metric,width):null;
-    const centerX=band?.centerX??search.x+search.w/2;
-    const x=Math.max(search.x,Math.min(search.x+search.w-width,Math.floor(centerX-width/2)));
+    const selection=locateBand(image,search,exclude,window,metric,widthFraction);
+    if(!selection)throw new Error('光の輪の横幅を検出できません。髪の範囲を絞るか、ハイライトを手動で囲んでください。');
+    const {band,x,width}=selection;
     const strip=Regions.clipRect(search,{x,y:search.y,w:width,h:search.h},image.width,image.height);
     if(!strip)throw new Error('測定範囲が髪の範囲に入りません。髪の範囲を囲み直してください。');
     const p=buildProfile(image,strip,exclude,window,metric);
     p.searchArea=search;
-    p.sampling={method:'upper-reflection-strip-v2',widthFraction,x,width,centerX,windowCenterX:x+width/2,band,
-      rule:'nearest center within 95% of best upper-band window score'};
+    p.sampling={method:'upper-ring-width-v3',widthBasis:'detected-ring',widthFraction,
+      x,width,centerX:band.centerX,windowCenterX:x+width/2,band,
+      rule:'nearest ring center within 95% of best upper-band window score'};
     return p;
   }
   function regress(points){const n=points.length;if(n<3)return null;const mx=points.reduce((s,p)=>s+p[0],0)/n,my=points.reduce((s,p)=>s+p[1],0)/n;let xx=0,xy=0,yy=0;for(const [x,y]of points){xx+=(x-mx)**2;xy+=(x-mx)*(y-my);yy+=(y-my)**2;}if(!xx)return null;const slope=xy/xx,intercept=my-slope*mx,r2=yy?Math.max(0,Math.min(1,xy*xy/(xx*yy))):0;return {slope,intercept,r2,n};}
@@ -238,9 +244,9 @@
     }
     if(isLab&&colorEvidence.darkC-colorEvidence.highlightC<1)warnings.push('Hの彩度がD1より十分低くありません。無彩色の髪・照明の色・地肌混入などを確認し、必要なら手動選択してください。');
     return {peakSelection,colorEvidence,profile,baseline:{value:baseline,from:baselineFrom,to:baselineTo,estimator:'median-of-row-means'},peak:{y:a.y+peak,value:s[peak]},fit:{...fit,from:fitFrom,to:fitTo,auto,rule:'descending-75-to-25-percent-of-peak-above-baseline'},intersection,boundary,manualBoundary:adjusted,height,highlight,dark,warnings,method:profile.manualHighlight?profile.metric+'-manual-h-d1-v1':
-      profile.sampling?(isLab?'lab-d65-reflection-profile-v6':'legacy-y-reflection-profile-v5'):(isLab?'lab-d65-profile-intersection-v4':'vertical-profile-linear-intersection-v3')};
+      profile.sampling?(isLab?'lab-d65-reflection-profile-v7':'legacy-y-reflection-profile-v6'):(isLab?'lab-d65-profile-intersection-v4':'vertical-profile-linear-intersection-v3')};
   }
-  function toCsv(r){const p=r.profile;const rows=[['y_px','signal','mean_signal','smoothed_signal','mean_L_star','mean_a_star','mean_b_star','mean_C_star','smoothed_C_star','valid_pixels','fit_signal','baseline_signal','D1_boundary_y','D1_height','manual_boundary','method','bright_band_count','selected_peak_y','sample_x','sample_width','central_width_fraction','reflection_center_x','window_center_x','white_point']];
-    for(let i=0;i<p.raw.length;i++){const y=p.area.y+i;rows.push([y,p.signal,p.raw[i]??'',p.smoothed[i]??'',p.lab?.L[i]??'',p.lab?.a[i]??'',p.lab?.b[i]??'',p.lab?.C[i]??'',p.lab?.smoothedC[i]??'',p.validCounts[i],r.fit.slope*y+r.fit.intercept,r.baseline.value,r.boundary,r.height,r.manualBoundary,r.method,r.peakSelection?.bandCount,r.peak.y,p.area.x,p.area.w,p.sampling?.widthFraction??1,p.sampling?.band?.centerX??'',p.sampling?.windowCenterX??'',p.color?.whitePoint||'']);}return rows.map(row=>row.join(',')).join('\r\n');}
+  function toCsv(r){const p=r.profile;const rows=[['y_px','signal','mean_signal','smoothed_signal','mean_L_star','mean_a_star','mean_b_star','mean_C_star','smoothed_C_star','valid_pixels','fit_signal','baseline_signal','D1_boundary_y','D1_height','manual_boundary','method','bright_band_count','selected_peak_y','sample_x','sample_width','central_width_fraction','reflection_center_x','window_center_x','width_basis','ring_width_px','white_point']];
+    for(let i=0;i<p.raw.length;i++){const y=p.area.y+i;rows.push([y,p.signal,p.raw[i]??'',p.smoothed[i]??'',p.lab?.L[i]??'',p.lab?.a[i]??'',p.lab?.b[i]??'',p.lab?.C[i]??'',p.lab?.smoothedC[i]??'',p.validCounts[i],r.fit.slope*y+r.fit.intercept,r.baseline.value,r.boundary,r.height,r.manualBoundary,r.method,r.peakSelection?.bandCount,r.peak.y,p.area.x,p.area.w,p.sampling?.widthFraction??1,p.sampling?.band?.centerX??'',p.sampling?.windowCenterX??'',p.sampling?.widthBasis??'',p.sampling?.band?.width??'',p.color?.whitePoint||'']);}return rows.map(row=>row.join(',')).join('\r\n');}
   return {buildHighlightProfile,buildCentralProfile,buildProfile,estimate,regress,toCsv};
 });

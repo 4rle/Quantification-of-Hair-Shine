@@ -29,7 +29,9 @@ function rings(upper, lowerStart=150){
 const offset=rings(x=>x>=18 && x<70 ? 95 : 0);
 const detected=A.autoDetect(offset);
 assert.ok(detected.peak.y<70);
-assert.ok(detected.highlight.x>=15 && detected.highlight.x<=35);
+assert.equal(detected.profile.sampling.band.width,52);
+assert.equal(detected.highlight.w,13);
+assert.ok(Math.abs(detected.highlight.x+detected.highlight.w/2-44)<=.5);
 assert.equal(detected.dark.x,detected.highlight.x);
 const centered=A.autoDetect(rings(x=>x<45?124:120));
 assert.equal(centered.highlight.x,60);

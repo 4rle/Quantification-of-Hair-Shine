@@ -22,7 +22,7 @@ analytics or image upload endpoint. The DNG decoder is vendored locally.
 
 ## 明部と暗部の選び方
 
-- 「Labで領域を自動検出」は、髪の範囲内で一番上の明るい帯を優先します。測定幅の初期値は髪の範囲の25%です。
+- 「Labで領域を自動検出」は、髪の範囲内で一番上の明るい帯を優先します。測定幅の初期値は検出した光の輪の横幅の25%です。明部と暗部に同じ横位置・横幅を使います。
 - 「全画面」で描画を開始できます。対象を選んで矩形かフリーハンドで囲むと、続けて同じ対象を描き直せます。2本指で拡大・移動し、「完了」で戻ります。
 - 「暗部を自動選択」は初期状態でオンです。ハイライトを描くか位置を調整すると、その横幅で直下の暗部を探します。「今のハイライトから暗部を検出」でも再実行できます。
 - 次の輪までに暗部を40行確保できないときは、明部を残します。暗部を手で囲むか、D1プロファイルで高さを調整して「境界を推定」を押します。比較実験では高さの設定をそろえてください。
@@ -115,7 +115,7 @@ with human luster judgments require the proposed experiment.
 
 ## D1 profile tab
 
-The default and automatic detector are `lab-d65-reflection-profile-v6`.
+The default and automatic detector are `lab-d65-reflection-profile-v7`.
 Encoded sRGB is inverse-transferred to linear RGB, converted to XYZ and to
 CIELAB relative to D65/2 degree white (0.95047, 1, 1.08883). No D50 adaptation
 is performed: these are explicitly Lab D65 values, not CSS `lab()`. Per-pixel
@@ -243,19 +243,22 @@ region coordinates.
 
 ## Upper-ring sampling and manual highlights
 
-Automatic detection probes up to 65 columns and groups adjacent, vertically
+Automatic detection probes up to 129 columns and groups adjacent, vertically
 overlapping half-height bands. The first distinct peak is chosen in each probe
 and in the resulting profile. Peaks must have at least 25% of maximum amplitude,
 5 L* contrast (12 for legacy Y) and 3 rows at half height. Adjacent maxima
 merge unless separated by at least max(3, smoothing width) rows with a drop
 of max(0.4 times minimum contrast, 20% of the smaller amplitude).
 
-The default window spans 25% of the hair selection and can be changed to
-1–100%. Windows on the upper band are scored by peak lightness and contrast
-with missing coverage penalized. Those within 5% of the best score favor the
-hair selection's center. Narrow bands are centered within the window.
-The hair mask limits both H and D1. The original search area is retained for
-repeated detection. The 25% width and 5% tolerance are tool defaults.
+The default window spans 25% of the detected upper ring (adjustable from
+1–100%). The detector refines the edges between probes in source pixels,
+using an inclusive left edge and exclusive right edge. The window width is
+rounded to the nearest pixel with a minimum of one pixel. H and D1 use the
+same window, clipped by the hair mask. Windows within 5% of the best score
+for lightness and contrast favor the center of the ring. If no coherent ring
+can be measured, the editor prompts for a manual highlight. The original
+search area is retained for repeated detection. JSON and CSV include the
+width basis and ring width. The 25% width and 5% tolerance are tool defaults.
 
 With a hand-selected H, the vertical profile uses its bounding width and
 the peak is constrained to the selected rows. The original rectangle or
